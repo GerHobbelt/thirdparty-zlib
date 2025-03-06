@@ -5,7 +5,8 @@ project(zlib C)
 
 set(VERSION "1.2.11")
 
-set(BUILD_SHARED_LIBS 0)
+set(BUILD_SHARED_LIBS "OFF")
+#set(ZLIB_USE_STATIC_LIBS "ON")
 
 set(INSTALL_SOURCE_TARGETS zlibstatic)
 # if(BUILD_SHARED_LIBS)
@@ -13,7 +14,7 @@ set(INSTALL_SOURCE_TARGETS zlibstatic)
 # else
 	# set(INSTALL_SOURCE_TARGETS "zlibstatic")
 # )
-# endif(BUILD_SHARED_LIBS)
+# endif(BUILD_SHARED_LIBS) 
 
 option(ASM686 "Enable building i686 assembly implementation")
 option(AMD64 "Enable building amd64 assembly implementation")
@@ -195,14 +196,15 @@ if(MINGW)
 endif(MINGW)
 
 
-add_library(zlibstatic STATIC ${ZLIB_SRCS} ${ZLIB_ASMS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
-
 if (BUILD_SHARED_LIBS)
+    message("zlib - BUILD_SHARED_LIBS")
 	add_library(zlib SHARED ${ZLIB_SRCS} ${ZLIB_ASMS} ${ZLIB_DLL_SRCS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
 	set_target_properties(zlib PROPERTIES DEFINE_SYMBOL ZLIB_DLL)
 	set_target_properties(zlib PROPERTIES SOVERSION 1)
+else()
+	message("zlib - STATIC LIBS")
+	add_library(zlibstatic STATIC ${ZLIB_SRCS} ${ZLIB_ASMS} ${ZLIB_PUBLIC_HDRS} ${ZLIB_PRIVATE_HDRS})
 endif (BUILD_SHARED_LIBS)
-
 
 if((NOT CYGWIN) AND (NOT MSVC))
     # This property causes shared libraries on Linux to have the full version
