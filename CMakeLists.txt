@@ -128,6 +128,8 @@ if(BASEARCH_ARM_FOUND)
     if(DEFINED WITH_ACLE)
         set(WITH_ARMV8 ${WITH_ACLE})
     endif()
+elseif(BASEARCH_MIPS_FOUND)
+    option(WITH_MSA "Build with MSA optimizations for MIPS" ON)
 elseif(BASEARCH_PPC_FOUND)
     option(WITH_ALTIVEC "Build with AltiVec (VMX) optimisations for PowerPC" ON)
     option(WITH_POWER8 "Build with optimisations for POWER8" ON)
@@ -295,6 +297,18 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang" 
     set(CMAKE_REQUIRED_FLAGS)
     if(FNO_LTO_AVAILABLE)
         set(ZNOLTOFLAG "-fno-lto")
+        # Arch-specific sources opt out of LTO unless the whole build is native
+        if(NOT WITH_NATIVE_INSTRUCTIONS)
+            set(NOLTOFLAG ${ZNOLTOFLAG})
+        endif()
+    endif()
+    if(CMAKE_C_COMPILER_ID STREQUAL "AppleClang")
+        # Apple clang runs the machine outliner by default, adding call overhead in hot loops.
+        # Disabling it is faster for every deflate strategy.
+        check_c_compiler_flag(-mno-outline HAVE_NO_OUTLINE)
+        if(HAVE_NO_OUTLINE)
+            add_compile_options($<$<COMPILE_LANGUAGE:C>:-mno-outline>)
+        endif()
     endif()
     if(NOT WITH_NATIVE_INSTRUCTIONS)
         if(BASEARCH_ARM_FOUND)
@@ -332,16 +346,20 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang" 
             # nVidia compiler defaults to native build, so set target to any x86-64 processor
             add_compile_options(-tp px)
         endif()
-        # Disable LTO unless Native Instructions are enabled
-        if(FNO_LTO_AVAILABLE)
-            set(NOLTOFLAG ${ZNOLTOFLAG})
-        endif()
     endif()
     if(MINGW)
         # Add `-Wno-pedantic-ms-format` only if the toolchain supports it
         check_c_compiler_flag(-Wno-pedantic-ms-format HAVE_NO_PEDANTIC_MS_FORMAT)
         if(HAVE_NO_PEDANTIC_MS_FORMAT)
             list(APPEND WARNFLAGS_DISABLE -Wno-pedantic-ms-format)
+        endif()
+    endif()
+    if(CYGWIN OR MINGW OR MSYS)
+        if(BASEARCH_X86_FOUND AND (CMAKE_C_COMPILER_ID MATCHES "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 16) AND CMAKE_BUILD_TYPE MATCHES "Debug")
+            check_c_compiler_flag("-Wa,-muse-unaligned-vector-move" HAVE_UNALIGNED_VECTOR_MOVE)
+            if(HAVE_UNALIGNED_VECTOR_MOVE)
+                add_compile_options(-Wa,-muse-unaligned-vector-move)
+            endif()
         endif()
     endif()
 elseif(CMAKE_C_COMPILER_ID MATCHES "LCC")
@@ -686,6 +704,8 @@ set(ZLIB_ARCH_HDRS ${GENERIC_ARCHDIR}/generic_functions.h)
 
 if(BASEARCH_ARM_FOUND)
     set(ARCHDIR "arch/arm")
+elseif(BASEARCH_MIPS_FOUND)
+    set(ARCHDIR "arch/mips")
 elseif(BASEARCH_PPC_FOUND)
     set(ARCHDIR "arch/power")
 elseif(BASEARCH_RISCV_FOUND)
@@ -791,6 +811,27 @@ if(WITH_OPTIM)
             endif()
         else()
             set(WITH_ARMV8 OFF)
+        endif()
+    elseif(BASEARCH_MIPS_FOUND)
+        if(WITH_MSA)
+            check_msa_intrinsics()
+
+            if(HAVE_MSA_INTRIN)
+                add_definitions(-DMIPS_FEATURES)
+
+                list(APPEND ZLIB_ARCH_HDRS ${ARCHDIR}/mips_functions.h)
+
+                if(WITH_RUNTIME_CPU_DETECTION)
+                    list(APPEND ZLIB_ARCH_HDRS ${ARCHDIR}/mips_features.h)
+                    list(APPEND ZLIB_ARCH_SRCS ${ARCHDIR}/mips_features.c)
+                endif()
+
+                add_definitions(-DMIPS_MSA)
+                set(MIPS_SRCS ${ARCHDIR}/adler32_msa.c ${ARCHDIR}/slide_hash_msa.c)
+                list(APPEND ZLIB_ARCH_SRCS ${MIPS_SRCS})
+                add_feature_info(MSA 1 "Support the MSA instruction set, using \"-mmsa -mhard-float -mfp64 -mnan=2008\"")
+                set_property(SOURCE ${MIPS_SRCS} PROPERTY COMPILE_FLAGS "${MSAFLAGS}")
+            endif()
         endif()
     elseif(BASEARCH_PPC_FOUND)
         # Common arch detection code
@@ -1305,8 +1346,29 @@ if(WITH_GZFILEOP)
     list(APPEND ZLIB_ALL_SRCS ${ZLIB_GZFILE_PRIVATE_HDRS} ${ZLIB_GZFILE_SRCS})
 endif()
 
+get_property(TARGET_SUPPORTS_SHARED_LIBS GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS)
+if(NOT TARGET_SUPPORTS_SHARED_LIBS)
+    if(NOT DEFINED BUILD_SHARED_LIBS)
+        set(BUILD_SHARED_LIBS OFF)
+    endif()
+    if(BUILD_SHARED_LIBS)
+        message(FATAL_ERROR "Target doesn't support shared libraries, but BUILD_SHARED_LIBS is enabled.")
+    endif()
+endif()
+
 if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
-    set(ZLIB_DLL_SRCS win32/zlib${SUFFIX}1.rc)
+    if (ZLIB_COMPAT)
+        if (WITH_GZFILEOP)
+            set(DEF_FILE "zlibcompat.def")
+        else()
+            set(DEF_FILE "zlib.def")
+        endif()
+    else()
+        set(DEF_FILE "zlib-ng.def")
+    endif()
+
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/win32/${DEF_FILE}.in ${CMAKE_CURRENT_BINARY_DIR}/${DEF_FILE})
+    set(ZLIB_DLL_SRCS ${CMAKE_CURRENT_BINARY_DIR}/${DEF_FILE} win32/zlib${SUFFIX}1.rc)
 endif()
 
 if(NOT DEFINED BUILD_SHARED_LIBS)
@@ -1367,6 +1429,9 @@ if(WIN32)
     # Shared library
     if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
         set_target_properties(zlib-ng PROPERTIES OUTPUT_NAME zlib${SUFFIX})
+        if(NOT MSVC)
+            set_target_properties(zlib-ng PROPERTIES ARCHIVE_OUTPUT_NAME z${SUFFIX})
+        endif()
     endif()
     # Static library
     if(NOT DEFINED BUILD_SHARED_LIBS)
@@ -1415,11 +1480,20 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
             if(NOT ZLIB_COMPAT)
                 add_definitions(-DHAVE_SYMVER)
             endif()
+            if (NOT CYGWIN)
+                set(WIDE "#")
+            endif()
             configure_file(${CMAKE_CURRENT_SOURCE_DIR}/zlib${SUFFIX}.map.in
                 ${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map @ONLY)
             set_target_properties(zlib-ng PROPERTIES LINK_FLAGS
                 "-Wl,--version-script,\"${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map\"")
         endif()
+    endif()
+    if(MINGW OR MSYS)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/zlib${SUFFIX}.map.in
+            ${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map @ONLY)
+        set_target_properties(zlib-ng PROPERTIES LINK_FLAGS
+            "-Wl,--version-script,\"${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map\"")
     endif()
     if(MSYS)
         # Suppress version number from shared library name
@@ -1480,31 +1554,49 @@ if(NOT SKIP_INSTALL_HEADERS AND NOT SKIP_INSTALL_ALL)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/zconf${SUFFIX}.h
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" RENAME zconf${SUFFIX}.h)
 endif()
+if (ZLIB_COMPAT)
+    set(PACKAGE_CONFIGNAME zlib)
+    set(PACKAGE_VERSION ${ZLIB_HEADER_VERSION})
+else()
+    set(PACKAGE_CONFIGNAME zlib-ng)
+    set(PACKAGE_VERSION ${ZLIBNG_HEADER_VERSION})
+endif()
+
+# Export targets and a package config into the build tree for find_package-based superbuilds.
+export(TARGETS ${ZLIB_INSTALL_LIBRARIES}
+    NAMESPACE ${EXPORT_NAME}::
+    FILE ${CMAKE_CURRENT_BINARY_DIR}/${EXPORT_NAME}-targets.cmake)
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config-version.cmake
+    VERSION ${PACKAGE_VERSION}
+    COMPATIBILITY AnyNewerVersion)
+# Build-tree config, with paths pointing at this build directory.
+set(INCLUDE_INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR})
+set(LIB_INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR})
+configure_package_config_file(${PACKAGE_CONFIGNAME}-config.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config.cmake
+    INSTALL_DESTINATION ${CMAKE_CURRENT_BINARY_DIR}
+    INSTALL_PREFIX ${CMAKE_CURRENT_BINARY_DIR}
+    PATH_VARS INCLUDE_INSTALL_DIR LIB_INSTALL_DIR)
+
 if(NOT SKIP_INSTALL_FILES AND NOT SKIP_INSTALL_ALL)
     install(FILES ${ZLIB_PC} DESTINATION "${PKGCONFIG_INSTALL_DIR}")
     install(EXPORT ${EXPORT_NAME}-targets
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${EXPORT_NAME}"
         NAMESPACE ${EXPORT_NAME}::)
-    # Use GNU-style variable names
+    # Package config for the install tree, with GNU-style paths relative to the
+    # install prefix. Staged under a distinct name to avoid clashing with the
+    # build-tree config, then renamed on install.
     set(INCLUDE_INSTALL_DIR ${CMAKE_INSTALL_INCLUDEDIR})
     set(LIB_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR})
-    if (ZLIB_COMPAT)
-       set(PACKAGE_CONFIGNAME zlib)
-       set(PACKAGE_VERSION ${ZLIB_HEADER_VERSION})
-    else()
-       set(PACKAGE_CONFIGNAME zlib-ng)
-       set(PACKAGE_VERSION ${ZLIBNG_HEADER_VERSION})
-    endif()
     configure_package_config_file(${PACKAGE_CONFIGNAME}-config.cmake.in
-        ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-install-config.cmake
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${EXPORT_NAME}
         PATH_VARS INCLUDE_INSTALL_DIR LIB_INSTALL_DIR)
-    write_basic_package_version_file(
-        ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config-version.cmake
-        VERSION ${PACKAGE_VERSION}
-        COMPATIBILITY AnyNewerVersion)
-    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config.cmake
-                  ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config-version.cmake
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-install-config.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${EXPORT_NAME}
+        RENAME ${PACKAGE_CONFIGNAME}-config.cmake)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE_CONFIGNAME}-config-version.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${EXPORT_NAME})
 endif()
 

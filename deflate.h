@@ -1,7 +1,7 @@
 #ifndef DEFLATE_H_
 #define DEFLATE_H_
 /* deflate.h -- internal compression state
- * Copyright (C) 1995-2016 Jean-loup Gailly
+ * Copyright (C) 1995-2026 Jean-loup Gailly
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
@@ -109,6 +109,16 @@
 
 #define HASH_MASK (HASH_SIZE - 1u) /* HASH_SIZE-1 */
 
+#define MIN_ROLL_LEVEL 9
+/* Levels at and above this use the rolling three-byte hash, which can find
+ * minimum-length matches the four-byte Knuth hash cannot index.
+ *
+ * Every level at and above this must map to deflate_slow in configuration_table
+ * to prevent the hash chains from mixing Knuth and rolling hashes.
+ */
+#if MIN_ROLL_LEVEL < 7
+#  error MIN_ROLL_LEVEL must only reach levels that map to deflate_slow
+#endif
 
 /* Data structure describing a single value and its code string. */
 typedef struct ct_data_s {
@@ -147,6 +157,9 @@ typedef void (* insert_batch_func)   (deflate_state *const s, unsigned char *win
 void         insert_knuth_batch      (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
 void         insert_roll_batch       (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
 void         insert_knuth_batch_head (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+
+/* Match function. Returns the longest match. */
+typedef uint32_t (* longest_match_func) (deflate_state *const s, uint32_t cur_match);
 
 /* Struct for memory allocation handling */
 typedef struct deflate_allocs_s {
@@ -332,6 +345,10 @@ struct ALIGNED_(64) internal_state {
     unsigned long compressed_len; /* total bit length of compressed file mod 2^32 */
     unsigned long bits_sent;      /* bit length of compressed data sent mod 2^32 */
 #endif
+
+    /* Level-selected function variants, set by lm_set_level() */
+    longest_match_func longest_match;
+    insert_batch_func insert_batch;
 
     /* Reserved for future use and alignment purposes */
     int32_t reserved[19];

@@ -1,5 +1,5 @@
 /* infback.c -- inflate using a call-back interface
- * Copyright (C) 1995-2022 Mark Adler
+ * Copyright (C) 1995-2026 Mark Adler
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
@@ -148,7 +148,7 @@ int32_t Z_EXPORT PREFIX(inflateBackInit_)(PREFIX3(stream) *strm, int32_t windowB
    inflateBack() can also return Z_STREAM_ERROR if the input parameters
    are not correct, i.e. strm is NULL or the state was not initialized.
  */
-int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, in_func in, void *in_desc, out_func out, void *out_desc) {
+int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, void *in_desc, PREFIX(out_func) out, void *out_desc) {
     struct inflate_state *state;
     z_const unsigned char *next; /* next input */
     unsigned char *put;          /* next output */
@@ -368,9 +368,9 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, in_func in, void *in
                 if (state->whave < state->wsize)
                     state->whave = state->wsize - left;
                 /* inflateBack() writes directly into the window, so out and window
-                   always overlap. Pass safe_mode=1 to use safe chunk copy functions
-                   that prevent overwriting window data needed by future back-references. */
-                FUNCTABLE_CALL(inflate_fast)(strm, state->wsize, 1);
+                   always overlap. Use the safe variant, whose chunk copy functions
+                   never overwrite window data needed by future back-references. */
+                FUNCTABLE_CALL(inflate_fast_safe)(strm, state->wsize);
                 LOAD();
                 break;
             }

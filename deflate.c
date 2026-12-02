@@ -1,5 +1,5 @@
 /* deflate.c -- compress data using the deflation algorithm
- * Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+ * Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
@@ -54,13 +54,15 @@
 #include "insert_string_p.h"
 #include "arch_functions.h"
 
+#include <limits.h>
+
 /* Avoid conflicts with zlib.h macros */
 #ifdef ZLIB_COMPAT
 # undef deflateInit
 # undef deflateInit2
 #endif
 
-const char PREFIX(deflate_copyright)[] = " deflate 1.3.1 Copyright 1995-2024 Jean-loup Gailly and Mark Adler ";
+Z_INTERNAL const char PREFIX(deflate_copyright)[] = " deflate 1.3.2 Copyright 1995-2026 Jean-loup Gailly and Mark Adler ";
 /*
   If you use the zlib library in a product, an acknowledgment is welcome
   in the documentation of your product. If for some reason you cannot
@@ -156,6 +158,12 @@ static const config configuration_table[10] = {
     memset((unsigned char *)s->head, 0, HASH_SIZE * sizeof(*s->head)); \
   } while (0)
 
+/* Configurations that never read the hash table. When deflateParams() switches
+ * to a configuration that does read it, it rebuilds the table from the window.
+ */
+#define HASHLESS(level, strategy) \
+    ((level) == 0 || (strategy) == Z_HUFFMAN_ONLY || (strategy) == Z_RLE)
+
 
 #ifdef DEF_ALLOC_DEBUG
 #  include <stdio.h>
@@ -168,6 +176,15 @@ static const config configuration_table[10] = {
 #  define LOGSZPL(name,size,loc,pad)
 #endif
 
+/* Extra bytes reserved between the pending buffer and the symbol buffers, and at
+ * the end of the pending allocation. send_bits_flush stores 8 bytes unconditionally but
+ * only advances past the complete ones, so its stores reach up to 7 bytes beyond the
+ * logical output position, which may otherwise clobber unread symbols as the output
+ * chases the symbol buffer, or run past the allocation. */
+#define PENDING_BUF_PAD 8
+
+#define PENDING_BUF_SIZE(lit_bufsize) (((lit_bufsize) * LIT_BUFS) + 1 + PENDING_BUF_PAD)
+
 /* ===========================================================================
  * Allocate a big buffer and divide it up into the various buffers deflate needs.
  * Handles alignment of allocated buffer and alignment of individual buffers.
@@ -179,7 +196,7 @@ Z_INTERNAL deflate_allocs* alloc_deflate(PREFIX3(stream) *strm, int windowBits, 
     int window_size = DEFLATE_ADJUST_WINDOW_SIZE((1 << windowBits) * 2);
     int prev_size = (1 << windowBits) * (int)sizeof(Pos);
     int head_size = HASH_SIZE * sizeof(Pos);
-    int pending_size = (lit_bufsize * LIT_BUFS) + 1;
+    int pending_size = PENDING_BUF_SIZE(lit_bufsize);
     int state_size = sizeof(deflate_state);
     int alloc_size = sizeof(deflate_allocs);
 
@@ -313,7 +330,6 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
     s->status = INIT_STATE;     /* to pass state test in deflateReset() */
 
     s->wrap = wrap;
-    s->gzhead = NULL;
     s->w_size = 1 << windowBits;
 
     s->high_water = 0;      /* nothing written to s->window yet */
@@ -362,11 +378,11 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
     s->pending_buf_size = s->lit_bufsize * 4;
 
 #ifdef LIT_MEM
-    s->d_buf = (uint16_t *)(s->pending_buf + (s->lit_bufsize << 1));
-    s->l_buf = s->pending_buf + (s->lit_bufsize << 2);
+    s->d_buf = (uint16_t *)(s->pending_buf + (s->lit_bufsize << 1) + PENDING_BUF_PAD);
+    s->l_buf = s->pending_buf + (s->lit_bufsize << 2) + PENDING_BUF_PAD;
     s->sym_end = s->lit_bufsize - 1;
 #else
-    s->sym_buf = s->pending_buf + s->lit_bufsize;
+    s->sym_buf = s->pending_buf + s->lit_bufsize + PENDING_BUF_PAD;
     s->sym_end = (s->lit_bufsize - 1) * 3;
 #endif
     /* We avoid equality with lit_bufsize*3 because of wraparound at 64K
@@ -432,10 +448,7 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     if (wrap == 2 || (wrap == 1 && s->status != INIT_STATE) || s->lookahead)
         return Z_STREAM_ERROR;
 
-    if (s->level >= 9)
-        insert_batch = insert_roll_batch;
-    else
-        insert_batch = insert_knuth_batch;
+    insert_batch = s->insert_batch;
 
     /* when using zlib wrappers, compute Adler-32 for provided dictionary */
     if (wrap == 1)
@@ -443,10 +456,13 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     DEFLATE_SET_DICTIONARY_HOOK(strm, dictionary, dictLength);  /* hook for IBM Z DFLTCC */
     s->wrap = 0;                    /* avoid computing Adler-32 in read_buf */
 
+    int hashless = HASHLESS(s->level, s->strategy);
+
     /* if dictionary would fill window, just replace the history */
     if (dictLength >= s->w_size) {
         if (wrap == 0) {            /* already empty otherwise */
-            CLEAR_HASH(s);
+            if (!hashless)
+                CLEAR_HASH(s);
             s->strstart = 0;
             s->block_start = 0;
             s->insert = 0;
@@ -464,7 +480,8 @@ int32_t Z_EXPORT PREFIX(deflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     while (s->lookahead >= STD_MIN_MATCH) {
         str = s->strstart;
         n = s->lookahead - (STD_MIN_MATCH - 1);
-        insert_batch(s, s->window, str, n);
+        if (!hashless)
+            insert_batch(s, s->window, str, n);
         s->strstart = str + n;
         s->lookahead = STD_MIN_MATCH - 1;
         PREFIX(fill_window)(s);
@@ -531,6 +548,8 @@ int32_t Z_EXPORT PREFIX(deflateResetKeep)(PREFIX3(stream) *strm) {
 #endif
         strm->adler = ADLER32_INITIAL_VALUE;
     s->last_flush = -2;
+
+    s->gzhead = NULL; /* reset the gzip header */
 
     zng_tr_init(s);
 
@@ -639,12 +658,13 @@ int32_t Z_EXPORT PREFIX(deflateParams)(PREFIX3(stream) *strm, int32_t level, int
             return Z_BUF_ERROR;
     }
 
-    int hashless = level == 0 || strategy == Z_HUFFMAN_ONLY || strategy == Z_RLE;
-    int was_hashless = s->level == 0 || s->strategy == Z_HUFFMAN_ONLY || s->strategy == Z_RLE;
+    int hashless = HASHLESS(level, strategy);
+    int was_hashless = HASHLESS(s->level, s->strategy);
 
     /* Stale if the hash usage flipped (to/from huffman/rle/stored), the hash
-     * function changed at level 9, or quick at level 1 left prev unmaintained. */
-    int stale_chain = (hashless != was_hashless) || (level >= 9) != (s->level >= 9) ||
+     * function changed at MIN_ROLL_LEVEL, or quick at level 1 left prev unmaintained. */
+    int stale_chain = (hashless != was_hashless) ||
+                      (level >= MIN_ROLL_LEVEL) != (s->level >= MIN_ROLL_LEVEL) ||
                       (HAVE_QUICK_STRATEGY && s->level == 1 && level != 1);
 
     /* Rebuild the hash chains when fill_window is called. */
@@ -691,17 +711,20 @@ int32_t Z_EXPORT PREFIX(deflateTune)(PREFIX3(stream) *strm, int32_t good_length,
  * upper bound of about 14% expansion does not seem onerous for output buffer
  * allocation.
  */
-unsigned long Z_EXPORT PREFIX(deflateBound)(PREFIX3(stream) *strm, unsigned long sourceLen) {
+z_size_t Z_EXPORT PREFIX(deflateBound_z)(PREFIX3(stream) *strm, z_size_t sourceLen) {
     deflate_state *s;
-    unsigned long complen, wraplen;
+    z_size_t complen, wraplen;
+    z_size_t bound;
 
     /* conservative upper bound for compressed data */
     complen = sourceLen + ((sourceLen + 7) >> 3) + ((sourceLen + 63) >> 6) + 5;
     DEFLATE_BOUND_ADJUST_COMPLEN(strm, complen, sourceLen);  /* hook for IBM Z DFLTCC */
 
     /* if can't get parameters, return conservative bound plus a wrapper */
-    if (deflateStateCheck(strm))
-        return complen + GZIP_WRAPLEN;
+    if (deflateStateCheck(strm)) {
+        bound = complen + GZIP_WRAPLEN;
+        return bound < sourceLen ? (z_size_t)-1 : bound;
+    }
 
     /* compute wrapper length */
     s = strm->state;
@@ -753,19 +776,26 @@ unsigned long Z_EXPORT PREFIX(deflateBound)(PREFIX3(stream) *strm, unsigned long
             complen = sourceLen + (sourceLen >> 5) + (sourceLen >> 7) + (sourceLen >> 11) + 7;
         }
 
-        return complen + wraplen;
+        bound = complen + wraplen;
+        return bound < sourceLen ? (z_size_t)-1 : bound;
     }
 
 #ifndef NO_QUICK_STRATEGY
-    return sourceLen                       /* The source size itself */
+    bound = sourceLen                      /* The source size itself */
       + (sourceLen == 0 ? 1 : 0)           /* Always at least one byte for any input */
       + (sourceLen < 9 ? 1 : 0)            /* One extra byte for lengths less than 9 */
       + DEFLATE_QUICK_OVERHEAD(sourceLen)  /* Source encoding overhead, padded to next full byte */
       + DEFLATE_BLOCK_OVERHEAD             /* Deflate block overhead bytes */
       + wraplen;                           /* none, zlib or gzip wrapper */
 #else
-    return sourceLen + (sourceLen >> 4) + 7 + wraplen;
+    bound = sourceLen + (sourceLen >> 4) + 7 + wraplen;
 #endif
+    return bound < sourceLen ? (z_size_t)-1 : bound;
+}
+
+unsigned long Z_EXPORT PREFIX(deflateBound)(PREFIX3(stream) *strm, unsigned long sourceLen) {
+    size_t bound = PREFIX(deflateBound_z)(strm, sourceLen);
+    return (unsigned long)MIN(ULONG_MAX, bound);
 }
 
 /* =========================================================================
@@ -1146,14 +1176,14 @@ int32_t Z_EXPORT PREFIX(deflateCopy)(PREFIX3(stream) *dest, PREFIX3(stream) *sou
     memcpy(ds->window, ss->window, DEFLATE_ADJUST_WINDOW_SIZE(ds->w_size * 2 * sizeof(unsigned char)));
     memcpy(ds->prev, ss->prev, ds->w_size * sizeof(Pos));
     memcpy(ds->head, ss->head, HASH_SIZE * sizeof(Pos));
-    memcpy(ds->pending_buf, ss->pending_buf, ds->lit_bufsize * LIT_BUFS);
+    memcpy(ds->pending_buf, ss->pending_buf, PENDING_BUF_SIZE(ds->lit_bufsize));
 
     ds->pending_out = ds->pending_buf + (ss->pending_out - ss->pending_buf);
 #ifdef LIT_MEM
-    ds->d_buf = (uint16_t *)(ds->pending_buf + (ds->lit_bufsize << 1));
-    ds->l_buf = ds->pending_buf + (ds->lit_bufsize << 2);
+    ds->d_buf = (uint16_t *)(ds->pending_buf + (ds->lit_bufsize << 1) + PENDING_BUF_PAD);
+    ds->l_buf = ds->pending_buf + (ds->lit_bufsize << 2) + PENDING_BUF_PAD;
 #else
-    ds->sym_buf = ds->pending_buf + ds->lit_bufsize;
+    ds->sym_buf = ds->pending_buf + ds->lit_bufsize + PENDING_BUF_PAD;
 #endif
 
     ds->l_desc.dyn_tree = ds->dyn_ltree;
@@ -1171,6 +1201,16 @@ static void lm_set_level(deflate_state *s, int level) {
     s->good_match       = configuration_table[level].good_length;
     s->nice_match       = configuration_table[level].nice_length;
     s->max_chain_length = configuration_table[level].max_chain;
+    if (level >= MIN_ROLL_LEVEL) {
+        s->longest_match = FUNCTABLE_FPTR(longest_match_slow_roll);
+        s->insert_batch  = insert_roll_batch;
+    } else {
+        s->longest_match = FUNCTABLE_FPTR(longest_match_slow_knuth);
+        if (HAVE_QUICK_STRATEGY && level == 1)
+            s->insert_batch = insert_knuth_batch_head;
+        else
+            s->insert_batch = insert_knuth_batch;
+    }
     s->level = level;
 }
 
@@ -1180,7 +1220,9 @@ static void lm_set_level(deflate_state *s, int level) {
 static void lm_init(deflate_state *s) {
     s->window_size = 2 * s->w_size;
 
-    CLEAR_HASH(s);
+    if (!HASHLESS(s->level, s->strategy)) {
+        CLEAR_HASH(s);
+    }
 
     /* Set the default configuration parameters:
      */
@@ -1209,7 +1251,7 @@ static void lm_init(deflate_state *s) {
 
 void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
     PREFIX3(stream) *strm = s->strm;
-    insert_batch_func insert_batch;
+    insert_batch_func insert_batch = s->insert_batch;
     unsigned char *window = s->window;
     unsigned n;
     unsigned int more;    /* Amount of free space at the end of the window. */
@@ -1217,13 +1259,6 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
     int level = s->level;
 
     Assert(s->lookahead < MIN_LOOKAHEAD, "already enough lookahead");
-
-    if (level >= 9)
-        insert_batch = insert_roll_batch;
-    else if (HAVE_QUICK_STRATEGY && level == 1)
-        insert_batch = insert_knuth_batch_head;
-    else
-        insert_batch = insert_knuth_batch;
 
     do {
         more = s->window_size - s->lookahead - s->strstart;
@@ -1243,9 +1278,9 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
             s->block_start -= (int)wsize;
             if (s->insert > s->strstart)
                 s->insert = s->strstart;
-            if (s->strategy != Z_HUFFMAN_ONLY && s->strategy != Z_RLE) {
-                /* Z_HUFFMAN_ONLY and Z_RLE never read the hash chain. deflate_quick
-                 * reads the chain head but never walks prev, so it slides head only. */
+            if (!HASHLESS(level, s->strategy)) {
+                /* deflate_quick reads the chain head but never walks prev, so it
+                 * slides head only. */
                 if (HAVE_QUICK_STRATEGY && level == 1)
                     FUNCTABLE_CALL(slide_hash_head)(s);
                 else
@@ -1273,9 +1308,9 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
         s->lookahead += n;
 
         /* Initialize the hash value now that we have some input: */
-        if (s->lookahead + s->insert >= STD_MIN_MATCH) {
+        if (!HASHLESS(level, s->strategy) && s->lookahead + s->insert >= STD_MIN_MATCH) {
             unsigned int str = s->strstart - s->insert;
-            if (UNLIKELY(level >= 9)) {
+            if (UNLIKELY(level >= MIN_ROLL_LEVEL)) {
                 s->ins_h = update_hash_roll(window[str], window[str+1]);
             } else if (str >= 1) {
                 if (HAVE_QUICK_STRATEGY && level == 1)

@@ -13,15 +13,12 @@ jobs:
             compiler: gcc
             cxx-compiler: g++
 
-          - name: Ubuntu GCC -m32
+          - name: Ubuntu GCC (i686)
             os: ubuntu-latest
-            compiler: gcc
-            cxx-compiler: g++
-            packages: gcc-multilib g++-multilib
-            cmake-args: -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
-            cflags: -m32
-            cxxflags: -m32
-            ldflags: -m32
+            compiler: i686-linux-gnu-gcc
+            cxx-compiler: i686-linux-gnu-g++
+            packages: gcc-i686-linux-gnu g++-i686-linux-gnu libc6-dev-i386-cross
+            cmake-args: -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-i686.cmake
 
           - name: Ubuntu GCC ARM HF
             os: ubuntu-24.04-arm
@@ -51,6 +48,14 @@ jobs:
             cxx-compiler: mips64-linux-gnuabi64-g++
             cmake-args: -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mips64.cmake
             packages: qemu-user gcc-mips64-linux-gnuabi64 g++-mips64-linux-gnuabi64 libc6-dev-mips64-cross
+
+          - name: Ubuntu GCC MIPS64 (ISA R6)
+            os: ubuntu-latest
+            chost: mipsisa64r6-linux-gnuabi64
+            compiler: mipsisa64r6-linux-gnuabi64-gcc
+            cxx-compiler: mipsisa64r6-linux-gnuabi64-g++
+            cmake-args: -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mipsisa64r6.cmake
+            packages: qemu-user gcc-mipsisa64r6-linux-gnuabi64 g++-mipsisa64r6-linux-gnuabi64 libc6-dev-mips64r6-cross
 
           - name: Ubuntu GCC PPC
             os: ubuntu-latest
