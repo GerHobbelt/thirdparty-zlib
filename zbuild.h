@@ -137,6 +137,8 @@
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 /* Maximum of a and b. */
 #define MAX(a, b) ((a) < (b) ? (b) : (a))
+/* Absolute value of a. */
+#define ABS(a) ((a) < 0 ? -(a) : (a))
 /* Ignore unused variable warning */
 #define Z_UNUSED(var) (void)(var)
 
@@ -176,6 +178,14 @@
 #  define Z_REGISTER register
 #else
 #  define Z_REGISTER
+#endif
+
+#if defined(_MSC_VER)
+#  define Z_RESTRICT __restrict
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#  define Z_RESTRICT restrict
+#else
+#  define Z_RESTRICT __restrict__
 #endif
 
 /* Reverse the bytes in a value. Use compiler intrinsics when

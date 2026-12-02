@@ -298,16 +298,16 @@ static int init_functable(void) {
     // S390
 #ifdef S390_CRC32_VX
     if (cf.s390.has_vx) {
-        ft.crc32 = crc32_s390_vx;
-        ft.crc32_copy = crc32_copy_s390_vx;
+        ft.crc32 = &crc32_s390_vx;
+        ft.crc32_copy = &crc32_copy_s390_vx;
     }
 #endif
 
     // LOONGARCH
 #ifdef LOONGARCH_CRC
     if (cf.loongarch.has_crc) {
-        ft.crc32 = crc32_loongarch64;
-        ft.crc32_copy = crc32_copy_loongarch64;
+        ft.crc32 = &crc32_loongarch64;
+        ft.crc32_copy = &crc32_copy_loongarch64;
     }
 #endif
 #ifdef LOONGARCH_LSX
@@ -319,7 +319,7 @@ static int init_functable(void) {
         ft.inflate_fast = &inflate_fast_lsx;
         ft.longest_match = &longest_match_lsx;
         ft.longest_match_slow = &longest_match_slow_lsx;
-        ft.slide_hash = slide_hash_lsx;
+        ft.slide_hash = &slide_hash_lsx;
     }
 #endif
 #ifdef LOONGARCH_LASX
@@ -331,7 +331,7 @@ static int init_functable(void) {
         ft.inflate_fast = &inflate_fast_lasx;
         ft.longest_match = &longest_match_lasx;
         ft.longest_match_slow = &longest_match_slow_lasx;
-        ft.slide_hash = slide_hash_lasx;
+        ft.slide_hash = &slide_hash_lasx;
     }
 #endif
 
@@ -371,7 +371,7 @@ static uint32_t adler32_copy_stub(uint32_t adler, uint8_t* dst, const uint8_t* s
     return functable.adler32_copy(adler, dst, src, len);
 }
 
-static uint8_t* chunkmemset_safe_stub(uint8_t* out, uint8_t *from, unsigned len, unsigned left) {
+static uint8_t* chunkmemset_safe_stub(uint8_t* out, uint8_t *from, size_t len, size_t left) {
     FUNCTABLE_INIT_ABORT;
     return functable.chunkmemset_safe(out, from, len, left);
 }
