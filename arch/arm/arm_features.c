@@ -61,8 +61,14 @@ static int arm_has_crc32(void) {
 #elif defined(__APPLE__)
     int has_feat = 0;
     size_t size = sizeof(has_feat);
-    has_crc32 = sysctlbyname("hw.optional.armv8_crc32", &has_feat, &size, NULL, 0) == 0
+    has_crc32 = sysctlbyname("hw.optional.arm.FEAT_CRC32", &has_feat, &size, NULL, 0) == 0
         && has_feat == 1;
+    /* Fallback to legacy name for older macOS versions */
+    if (!has_crc32) {
+        size = sizeof(has_feat);
+        has_crc32 = sysctlbyname("hw.optional.armv8_crc32", &has_feat, &size, NULL, 0) == 0
+            && has_feat == 1;
+    }
 #elif defined(_WIN32)
     has_crc32 = IsProcessorFeaturePresent(PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE);
 #endif
@@ -287,11 +293,11 @@ static inline int arm_has_simd(void) {
 #define ARM_PART_CORTEX_X4   0xd82
 #define ARM_PART_CORTEX_X925 0xd85
 
-/* Neoverse V/N2 series - Multiple PMULL lanes */
-#define ARM_PART_NEOVERSE_N2 0xd49
-#define ARM_PART_NEOVERSE_V1 0xd40
-#define ARM_PART_NEOVERSE_V2 0xd4f
-#define ARM_PART_NEOVERSE_V3 0xd8e
+/* Neoverse V series - Multiple PMULL lanes */
+#define ARM_PART_NEOVERSE_V1   0xd40
+#define ARM_PART_NEOVERSE_V2   0xd4f
+#define ARM_PART_NEOVERSE_V3AE 0xd83
+#define ARM_PART_NEOVERSE_V3   0xd84
 
 /* Snapdragon X Elite/Plus - Custom core */
 #define QUALCOMM_PART_ORYON 0x001
@@ -344,9 +350,9 @@ static inline int arm_cpu_has_fast_pmull(void) {
             case ARM_PART_CORTEX_X3:
             case ARM_PART_CORTEX_X4:
             case ARM_PART_CORTEX_X925:
-            case ARM_PART_NEOVERSE_N2:
             case ARM_PART_NEOVERSE_V1:
             case ARM_PART_NEOVERSE_V2:
+            case ARM_PART_NEOVERSE_V3AE:
             case ARM_PART_NEOVERSE_V3:
                 has_fast_pmull = 1;
         }
