@@ -4,7 +4,6 @@
  */
 
 #include <benchmark/benchmark.h>
-#include <assert.h>
 
 extern "C" {
 #  include "zbuild.h"
@@ -20,9 +19,11 @@ private:
 
 public:
     void SetUp(::benchmark::State& state) {
-        testdata = (uint32_t *)malloc(BUFSIZE);
-        if(testdata == NULL)
+        testdata = (uint32_t *)zng_alloc_aligned(BUFSIZE, 64);
+        if (testdata == NULL) {
             state.SkipWithError("malloc failed");
+            return;
+        }
 
         for (uint32_t i = 0; i < BUFSIZE/sizeof(uint32_t); i++) {
             testdata[i] = rand();
@@ -30,7 +31,7 @@ public:
     }
 
     // Benchmark CRC32, with rolling buffer misalignment for consistent results
-    void Bench(benchmark::State& state, crc32_func crc32) {
+    void Bench(benchmark::State& state, crc32_func crc32, const int DO_ALIGNED) {
         int misalign = 0;
         uint32_t hash = 0;
 
@@ -39,7 +40,7 @@ public:
             if (misalign >= 63)
                 misalign = 0;
             else
-                misalign++;
+                misalign += (DO_ALIGNED) ? 16 : 1;
         }
 
         // Prevent the result from being optimized away
@@ -47,18 +48,34 @@ public:
     }
 
     void TearDown(const ::benchmark::State&) {
-        free(testdata);
+        zng_free_aligned(testdata);
     }
 };
 
-#define BENCHMARK_CRC32(name, crc32func, support_flag) \
+#define BENCHMARK_CRC32_MISALIGNED(name, hashfunc, support_flag) \
     BENCHMARK_DEFINE_F(crc32, name)(benchmark::State& state) { \
         if (!(support_flag)) { \
             state.SkipWithError("CPU does not support " #name); \
         } \
-        Bench(state, crc32func); \
+        Bench(state, hashfunc, 0); \
     } \
     BENCHMARK_REGISTER_F(crc32, name)->Arg(1)->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(64)->Arg(512)->Arg(4<<10)->Arg(32<<10)->Arg(256<<10)->Arg(4096<<10);
+
+// Aligned
+#define ALIGNED_NAME(name) name##_aligned
+#define BENCHMARK_CRC32_ALIGNED(name, hashfunc, support_flag) \
+    BENCHMARK_DEFINE_F(crc32, ALIGNED_NAME(name))(benchmark::State& state) { \
+        if (!(support_flag)) { \
+            state.SkipWithError("CPU does not support " #name); \
+        } \
+        Bench(state, hashfunc, 1); \
+    } \
+    BENCHMARK_REGISTER_F(crc32, ALIGNED_NAME(name))->Arg(8)->Arg(12)->Arg(16)->Arg(32)->Arg(64)->Arg(512)->Arg(4<<10)->Arg(32<<10)->Arg(256<<10)->Arg(4096<<10);
+
+// Queue both misaligned and aligned for each benchmark
+#define BENCHMARK_CRC32(name, hashfunc, support_flag) \
+    BENCHMARK_CRC32_MISALIGNED(name, hashfunc, support_flag); \
+    BENCHMARK_CRC32_ALIGNED(name, hashfunc, support_flag);
 
 BENCHMARK_CRC32(braid, crc32_braid, 1);
 

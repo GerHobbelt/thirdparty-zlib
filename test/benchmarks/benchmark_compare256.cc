@@ -23,8 +23,10 @@ public:
     void SetUp(::benchmark::State& state) {
         str1 = (uint8_t *)malloc(MAX_COMPARE_SIZE);
         str2 = (uint8_t *)malloc(MAX_COMPARE_SIZE);
-        if(str1 == NULL || str2 == NULL)
+        if (str1 == NULL || str2 == NULL) {
             state.SkipWithError("malloc failed");
+            return;
+        }
 
         memset(str1, 'a', MAX_COMPARE_SIZE);
         memset(str2, 'a', MAX_COMPARE_SIZE);
@@ -36,15 +38,18 @@ public:
         int32_t match_len = (int32_t)state.range(0) - 1;
         uint32_t len = 0;
 
-        str2[match_len] = 0;
         for (auto _ : state) {
+            str2[match_len + misalign] = 0;   // Set new match limit
+
             len = compare256((const uint8_t *)str1 + misalign, (const uint8_t *)str2 + misalign);
+
+            str2[match_len + misalign] = 'a'; // Reset match limit
+
             if (misalign >= 63)
                 misalign = 0;
             else
                 misalign++;
         }
-        str2[match_len] = 'a';
 
         // Prevent the result from being optimized away
         benchmark::DoNotOptimize(len);

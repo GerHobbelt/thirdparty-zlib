@@ -21,27 +21,33 @@ public:
     void SetUp(::benchmark::State& state) {
         str1 = (uint8_t *)malloc(MAX_COMPARE_SIZE);
         str2 = (uint8_t *)malloc(MAX_COMPARE_SIZE);
-        if(str1 == NULL || str2 == NULL)
+        if (str1 == NULL || str2 == NULL) {
             state.SkipWithError("malloc failed");
+            return;
+        }
 
         memset(str1, 'a', MAX_COMPARE_SIZE);
         memset(str2, 'a', MAX_COMPARE_SIZE);
     }
+
     // Benchmark compare256_rle, with rolling buffer misalignment for consistent results
     void Bench(benchmark::State& state, compare256_rle_func compare256_rle) {
         int misalign = 0;
         int32_t match_len = (int32_t)state.range(0) - 1;
         uint32_t len = 0;
 
-        str2[match_len] = 0;
         for (auto _ : state) {
+            str2[match_len + misalign] = 0;   // Set new match limit
+
             len = compare256_rle((const uint8_t *)str1 + misalign, (const uint8_t *)str2 + misalign);
+
+            str2[match_len + misalign] = 'a'; // Reset match limit
+
             if (misalign >= 63)
                 misalign = 0;
             else
                 misalign++;
         }
-        str2[match_len] = 'a';
 
         // Prevent the result from being optimized away
         benchmark::DoNotOptimize(len);
@@ -60,7 +66,7 @@ public:
         } \
         Bench(state, comparefunc); \
     } \
-    BENCHMARK_REGISTER_F(compare256_rle, name)->Range(1, MAX_COMPARE_SIZE);
+    BENCHMARK_REGISTER_F(compare256_rle, name)->Arg(1)->Arg(10)->Arg(40)->Arg(80)->Arg(100)->Arg(175)->Arg(256);;
 
 BENCHMARK_COMPARE256_RLE(8, compare256_rle_8, 1);
 BENCHMARK_COMPARE256_RLE(16, compare256_rle_16, 1);
