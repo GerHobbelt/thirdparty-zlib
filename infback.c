@@ -164,8 +164,10 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
     static const uint16_t order[19] = /* permutation of code lengths */
         {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 
-    /* Check that the strm exists and that the state was initialized */
-    if (strm == NULL || strm->state == NULL)
+    /* Check that the strm exists, that the state was initialized, and that
+       both callbacks are provided: a NULL callback is called through as soon
+       as input runs out or the window fills. */
+    if (strm == NULL || strm->state == NULL || in == NULL || out == NULL)
         return Z_STREAM_ERROR;
     state = (struct inflate_state *)strm->state;
 
@@ -349,6 +351,15 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
                 SET_BAD("invalid literal/lengths set");
                 break;
             }
+            /* A code for any length symbol above 272 allows matches over 34 bytes,
+               which the fast loop copies with the wide copy. */
+            state->wide_len = 0;
+            for (unsigned sym = 273; sym < state->nlen; sym++) {
+                if (state->lens[sym] != 0) {
+                    state->wide_len = 1;
+                    break;
+                }
+            }
             state->distcode = (const code *)(state->next);
             state->distbits = 9;
             ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
@@ -365,8 +376,6 @@ int32_t Z_EXPORT PREFIX(inflateBack)(PREFIX3(stream) *strm, PREFIX(in_func) in, 
             /* use inflate_fast() if we have enough input and output */
             if (have >= INFLATE_FAST_MIN_HAVE && left >= INFLATE_FAST_MIN_SAFE) {
                 RESTORE();
-                if (state->whave < state->wsize)
-                    state->whave = state->wsize - left;
                 /* inflateBack() writes directly into the window, so out and window
                    always overlap. Use the safe variant, whose chunk copy functions
                    never overwrite window data needed by future back-references. */

@@ -24,6 +24,7 @@ add_test(NAME example COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:exa
 
 add_executable(switchlevels switchlevels.c)
 configure_test_executable(switchlevels)
+target_compile_definitions(switchlevels PRIVATE _GNU_SOURCE)
 target_link_libraries(switchlevels zlib-ng)
 set(SWITCHLEVELS_COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:switchlevels>)
 
@@ -35,12 +36,23 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
 endif()
 add_test(NAME infcover COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:infcover>)
 
+# Compile infcover as a test of zlib-ng-compat.h as well. Symbol-prefixed builds are
+# not supported by the header: the generated zlib_name_mangling-ng.h macro-renames every
+# public name, which redefinition-clashes with its aliases.
+if(WITH_COMPAT_HEADER AND ZLIB_SYMBOL_PREFIX STREQUAL "")
+    add_executable(infcover_zlib_api infcover.c)
+    configure_test_executable(infcover_zlib_api)
+    target_compile_definitions(infcover_zlib_api PRIVATE -DTEST_ZLIB_NG_COMPAT)
+    target_link_libraries(infcover_zlib_api zlib-ng)
+    if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
+        target_sources(infcover_zlib_api PRIVATE ${PROJECT_SOURCE_DIR}/inftrees.c ${PROJECT_SOURCE_DIR}/zutil.c)
+    endif()
+    add_test(NAME infcover_zlib_api COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:infcover_zlib_api>)
+endif()
+
 # Emscripten does not support large amounts of data via stdin/out
 # https://github.com/emscripten-core/emscripten/issues/16755#issuecomment-1102732849
 if(NOT BASEARCH_WASM32_FOUND)
-    # Runs tests targeting CVEs
-    include(cmake/test-cves.cmake)
-
     # Run tests with data files
     include(cmake/test-data.cmake)
 
@@ -126,6 +138,7 @@ if(WITH_GTEST)
             test_compress.cc
             test_compress_bound.cc
             test_cve-2003-0107.cc
+            test_deflate_api_errors.cc
             test_deflate_bound.cc
             test_deflate_copy.cc
             test_deflate_dict.cc
@@ -141,21 +154,31 @@ if(WITH_GTEST)
             test_deflate_quick_block_open.cc
             test_deflate_quick_gh_382.cc
             test_deflate_tune.cc
+            test_deflate_window.cc
             test_dict.cc
             test_dict_params.cc
             test_inflate_adler32.cc
+            test_inflate_api_errors.cc
             test_inflate_back.cc
             test_inflate_copy.cc
             test_inflate_cve.cc
             test_inflate_far_distance.cc
             test_inflate_gh_1600.cc
             test_inflate_mark.cc
+            test_inflate_overlap.cc
             test_raw.cc
             test_small_window.cc
             )
 
         if(WITH_GZFILEOP)
             list(APPEND TEST_SRCS test_gzio.cc)
+            list(APPEND TEST_SRCS test_gzfile_api_errors.cc)
+            list(APPEND TEST_SRCS test_gzseek.cc)
+        endif()
+
+        # Emscripten's in-memory filesystem cannot read the sample inputs from the source tree
+        if(NOT BASEARCH_WASM32_FOUND)
+            list(APPEND TEST_SRCS test_deflate_cve.cc)
         endif()
 
         if(NOT TEST_STOCK_ZLIB)
@@ -167,6 +190,7 @@ if(WITH_GTEST)
                     test_compare256_rle.cc    # compare256_rle(), etc
                     test_crc32.cc             # crc32_armv8(), etc
                     test_crc32_copy.cc        # crc32_copy implementations
+                    test_slide_hash.cc        # slide_hash implementations
                     )
             endif()
 

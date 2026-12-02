@@ -98,6 +98,7 @@ int32_t Z_EXPORT PREFIX(inflateReset)(PREFIX3(stream) *strm) {
     if (inflateStateCheck(strm))
         return Z_STREAM_ERROR;
     state = (struct inflate_state *)strm->state;
+    state->wbits = state->reqbits;
     state->wsize = 0;
     state->whave = 0;
     state->wnext = 0;
@@ -133,7 +134,7 @@ int32_t Z_EXPORT PREFIX(inflateReset2)(PREFIX3(stream) *strm, int32_t windowBits
 
     /* update state and reset the rest of it */
     state->wrap = wrap;
-    state->wbits = (unsigned)windowBits;
+    state->reqbits = state->wbits = (unsigned)windowBits;
     return PREFIX(inflateReset)(strm);
 }
 
@@ -304,6 +305,7 @@ int32_t Z_EXPORT PREFIX(inflatePrime)(PREFIX3(stream) *strm, int32_t bits, int32
  */
 
 void Z_INTERNAL PREFIX(fixedtables)(struct inflate_state *state) {
+    state->wide_len = 1;
     state->lencode = lenfix;
     state->lenbits = 9;
     state->distcode = distfix;
@@ -538,12 +540,13 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
             }
             DROPBITS(4);
             len = BITS(4) + 8;
-            if (state->wbits == 0)
-                state->wbits = len;
-            if (len > MAX_WBITS || len > state->wbits) {
+            /* Reject before storing, so a bad CINFO cannot stick in wbits. */
+            if (len > MAX_WBITS || (state->wbits != 0 && len > state->wbits)) {
                 SET_BAD("invalid window size");
                 break;
             }
+            if (state->wbits == 0)
+                state->wbits = len;
 #ifdef INFLATE_STRICT
             state->dmax = 1U << len;
 #endif
@@ -909,6 +912,15 @@ int32_t Z_EXPORT PREFIX(inflate)(PREFIX3(stream) *strm, int32_t flush) {
                 SET_BAD("invalid literal/lengths set");
                 break;
             }
+            /* A code for any length symbol above 272 allows matches over 34 bytes,
+               which the fast loop copies with the wide copy. */
+            state->wide_len = 0;
+            for (unsigned sym = 273; sym < state->nlen; sym++) {
+                if (state->lens[sym] != 0) {
+                    state->wide_len = 1;
+                    break;
+                }
+            }
             state->distcode = (const code *)(state->next);
             state->distbits = 9;
             ret = zng_inflate_table(DISTS, state->lens + state->nlen, state->ndist,
@@ -1244,6 +1256,11 @@ int32_t Z_EXPORT PREFIX(inflateSetDictionary)(PREFIX3(stream) *strm, const uint8
     if (inflateStateCheck(strm))
         return Z_STREAM_ERROR;
     state = (struct inflate_state *)strm->state;
+    /* Reject any NULL dictionary, symmetric with deflateSetDictionary(): even
+       a zero-length one would reach updatewindow() and the DFLTCC hook as a
+       NULL pointer. */
+    if (dictionary == NULL)
+        return Z_STREAM_ERROR;
     if (state->wrap != 0 && state->mode != DICT)
         return Z_STREAM_ERROR;
 
@@ -1273,6 +1290,11 @@ int32_t Z_EXPORT PREFIX(inflateGetHeader)(PREFIX3(stream) *strm, PREFIX(gz_heade
         return Z_STREAM_ERROR;
     state = (struct inflate_state *)strm->state;
     if ((state->wrap & 2) == 0)
+        return Z_STREAM_ERROR;
+
+    /* Reject a NULL head before it is stored, so the caller cannot crash on
+       the first header field write. */
+    if (head == NULL)
         return Z_STREAM_ERROR;
 
     /* save header structure */
@@ -1359,6 +1381,9 @@ int32_t Z_EXPORT PREFIX(inflateSync)(PREFIX3(stream) *strm) {
     strm->total_in = (z_uintmax_t)in; /* Can't use z_size_t here as it will overflow on 64-bit Windows */
     strm->total_out = (z_uintmax_t)out;
     state->flags = flags;
+    /* we never got to see a header for the window size -- set to max */
+    if (state->wbits == 0)
+        state->wbits = MAX_WBITS;
     state->mode = TYPE;
     return Z_OK;
 }

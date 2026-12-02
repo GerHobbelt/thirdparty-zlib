@@ -54,17 +54,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(_WIN32) || defined(__CYGWIN__)
-#  include <fcntl.h>
-#  include <io.h>
-#  define SET_BINARY_MODE(file) setmode(fileno(file), O_BINARY)
-#else
-#  define SET_BINARY_MODE(file)
-#endif
-
-#if !defined(_WIN32)
-#  include <sys/param.h>
-#endif
+#include "util_shared.h"
 
 #define WINSIZE 32768U      // sliding window size
 #define CHUNK 16384         // file input buffer size
@@ -446,11 +436,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "usage: zran file.raw offset length\n");
         return 1;
     }
-#ifdef _WIN32
-    if (_fullpath(archive, argv[1], _MAX_PATH) == NULL) {
-#else
-    if (strlen(argv[1]) > MAXPATHLEN || realpath(argv[1], archive) == NULL) { /* flawfinder: ignore */
-#endif
+    if (sanitize_path(argv[1], archive) == NULL) {
         fprintf(stderr, "zran: invalid path\n");
         return 1;
     }

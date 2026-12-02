@@ -5,6 +5,7 @@
 macro(add_code_coverage)
     # Check for --coverage flag support
     set(CMAKE_REQUIRED_LINK_OPTIONS -coverage)
+    check_c_compiler_flag("--coverage -fprofile-update=atomic -Werror" HAVE_COVERAGE_ATOMIC)
     check_c_compiler_flag("--coverage" HAVE_COVERAGE)
     set(CMAKE_REQUIRED_LINK_OPTIONS)
     if(HAVE_COVERAGE)
@@ -24,6 +25,11 @@ macro(add_code_coverage)
             add_link_options(-coverage -fcondition-coverage)
             add_compile_options(--coverage -fcondition-coverage -Wno-coverage-too-many-conditions)
             message(STATUS "Code coverage enabled using: --coverage -fcondition-coverage")
+        elseif(HAVE_COVERAGE_ATOMIC)
+            # Both --coverage and -fprofile-update=atomic supported
+            add_link_options(-coverage)
+            add_compile_options(--coverage -fprofile-update=atomic)
+            message(STATUS "Code coverage enabled using: --coverage -fprofile-update=atomic")
         else()
             # Only --coverage supported.
             add_link_options(-coverage)
@@ -50,7 +56,7 @@ macro(add_code_coverage)
     # Set optimization level to zero for code coverage builds
     if (WITH_CODE_COVERAGE)
         # Use CMake compiler flag variables due to add_compile_options failure on Windows GCC
-        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O0")
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0")
+        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O0 -g")
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -g")
     endif()
 endmacro()

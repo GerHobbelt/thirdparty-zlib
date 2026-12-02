@@ -184,6 +184,7 @@ static const config configuration_table[10] = {
  * chases the symbol buffer, or run past the allocation. */
 #define PENDING_BUF_PAD 8
 
+#define LIT_BUFS 4
 #define PENDING_BUF_SIZE(lit_bufsize) (((lit_bufsize) * LIT_BUFS) + 1 + PENDING_BUF_PAD)
 
 /* ===========================================================================
@@ -332,6 +333,17 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
 
     s->wrap = wrap;
     s->w_size = 1 << windowBits;
+    /* Longest match distance. A window slide keeps at least this much history before strstart. */
+    if (W_BUF_SIZE(s->w_size) >= 2 * s->w_size + MIN_LOOKAHEAD) {
+        /* The buffer fits two windows and the lookahead, so a slide keeps a whole window. The
+         * distance stops one byte short of it. The prev table is indexed by position modulo
+         * w_size, so the position w_size bytes back shares a slot with strstart. Inserting
+         * strstart overwrites the link of that position. */
+        s->max_dist = s->w_size - 1;
+    } else {
+        /* The buffer fits two windows only, so the lookahead takes its room from the kept window */
+        s->max_dist = s->w_size - MIN_LOOKAHEAD;
+    }
 
     s->high_water = 0;      /* nothing written to s->window yet */
 
@@ -377,15 +389,8 @@ int32_t ZNG_CONDEXPORT PREFIX(deflateInit2)(PREFIX3(stream) *strm, int32_t level
      */
 
     s->pending_buf_size = s->lit_bufsize * 4;
-
-#ifdef LIT_MEM
-    s->d_buf = (uint16_t *)(s->pending_buf + (s->lit_bufsize << 1) + PENDING_BUF_PAD);
-    s->l_buf = s->pending_buf + (s->lit_bufsize << 2) + PENDING_BUF_PAD;
-    s->sym_end = s->lit_bufsize - 1;
-#else
     s->sym_buf = s->pending_buf + s->lit_bufsize + PENDING_BUF_PAD;
     s->sym_end = (s->lit_bufsize - 1) * 3;
-#endif
     /* We avoid equality with lit_bufsize*3 because of wraparound at 64K
      * on 16 bit machines and because stored blocks are restricted to
      * 64K-1 bytes.
@@ -605,27 +610,25 @@ int32_t Z_EXPORT PREFIX(deflatePrime)(PREFIX3(stream) *strm, int32_t bits, int32
         return Z_STREAM_ERROR;
     s = strm->state;
 
-#ifdef LIT_MEM
+    /* zng_tr_flush_bits() writes the complete bytes at pending_buf + pending, keep them below the symbol buffer */
     if (bits < 0 || bits > BIT_BUF_SIZE ||
-        (unsigned char *)s->d_buf < s->pending_out + ((BIT_BUF_SIZE + 7) >> 3))
+        s->sym_buf < s->pending_buf + s->pending + ((s->bi_valid + bits) >> 3))
         return Z_BUF_ERROR;
-#else
-    if (bits < 0 || bits > BIT_BUF_SIZE || bits > (int32_t)(sizeof(value) << 3) ||
-        s->sym_buf < s->pending_out + ((BIT_BUF_SIZE + 7) >> 3))
-        return Z_BUF_ERROR;
-#endif
 
     do {
         put = BIT_BUF_SIZE - s->bi_valid;
         put = MIN(put, bits);
 
-        if (s->bi_valid == 0)
+        if (put == BIT_BUF_SIZE) {
+            /* The bit buffer is empty and takes all of value, shifting by BIT_BUF_SIZE is undefined */
             s->bi_buf = value64;
-        else
+            value64 = 0;
+        } else {
             s->bi_buf |= (value64 & ((UINT64_C(1) << put) - 1)) << s->bi_valid;
+            value64 >>= put;
+        }
         s->bi_valid += put;
         zng_tr_flush_bits(s);
-        value64 >>= put;
         bits -= put;
     } while (bits);
     return Z_OK;
@@ -1180,12 +1183,7 @@ int32_t Z_EXPORT PREFIX(deflateCopy)(PREFIX3(stream) *dest, PREFIX3(stream) *sou
     memcpy(ds->pending_buf, ss->pending_buf, PENDING_BUF_SIZE(ds->lit_bufsize));
 
     ds->pending_out = ds->pending_buf + (ss->pending_out - ss->pending_buf);
-#ifdef LIT_MEM
-    ds->d_buf = (uint16_t *)(ds->pending_buf + (ds->lit_bufsize << 1) + PENDING_BUF_PAD);
-    ds->l_buf = ds->pending_buf + (ds->lit_bufsize << 2) + PENDING_BUF_PAD;
-#else
     ds->sym_buf = ds->pending_buf + ds->lit_bufsize + PENDING_BUF_PAD;
-#endif
 
     ds->l_desc.dyn_tree = ds->dyn_ltree;
     ds->d_desc.dyn_tree = ds->dyn_dtree;
@@ -1268,14 +1266,16 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
          * move the live data down to make room at the end of the buffer.
          */
         /* Advance the data end the way a 2 * w_size buffer slides, so refills land on the same
-         * positions. */
-        if (s->strstart >= s->fill_end)
+         * positions. Level 0 does not track fill_end, so after a switch from it strstart can be
+         * several windows ahead. */
+        while (s->strstart >= s->fill_end)
             s->fill_end += s->w_size;
         if (s->fill_end > s->window_size - MIN_LOOKAHEAD) {
             /* Slide as far as possible while keeping MAX_DIST bytes of history.
              * The slide is a multiple of w_size so prev slots keep their positions. */
             uint32_t slide_len = (s->strstart - MAX_DIST(s)) & ~W_MASK(s);
-            memcpy(window, window + slide_len, s->strstart + s->lookahead - slide_len);
+            /* Keeping a whole window can leave the live data longer than the slide */
+            memmove(window, window + slide_len, s->strstart + s->lookahead - slide_len);
             if (s->match_start >= slide_len) {
                 s->match_start -= slide_len;
             } else {
@@ -1377,7 +1377,8 @@ void Z_INTERNAL PREFIX(fill_window)(deflate_state *s) {
  * Checks whether buffer size is sufficient and whether this parameter is a duplicate.
  */
 static int32_t deflateSetParamPre(zng_deflate_param_value **out, size_t min_size, zng_deflate_param_value *param) {
-    int32_t buf_error = param->size < min_size;
+    /* A NULL buffer is as unusable as a too-small one. */
+    int32_t buf_error = param->buf == NULL || param->size < min_size;
 
     if (*out != NULL) {
         (*out)->status = Z_BUF_ERROR;
@@ -1398,6 +1399,9 @@ int32_t Z_EXPORT zng_deflateSetParams(zng_stream *strm, zng_deflate_param_value 
     int version_error = 0;
     int buf_error = 0;
     int stream_error = 0;
+
+    if (count > 0 && params == NULL)
+        return Z_BUF_ERROR;
 
     /* Initialize the statuses. */
     for (i = 0; i < count; i++)
@@ -1468,6 +1472,9 @@ int32_t Z_EXPORT zng_deflateGetParams(zng_stream *strm, zng_deflate_param_value 
     int32_t buf_error = 0;
     int32_t version_error = 0;
 
+    if (count > 0 && params == NULL)
+        return Z_BUF_ERROR;
+
     /* Initialize the statuses. */
     for (i = 0; i < count; i++)
         params[i].status = Z_OK;
@@ -1478,21 +1485,23 @@ int32_t Z_EXPORT zng_deflateGetParams(zng_stream *strm, zng_deflate_param_value 
     s = strm->state;
 
     for (i = 0; i < count; i++) {
+        /* Nothing to write to without a usable buffer. */
+        int32_t buf_problem = params[i].buf == NULL || params[i].size < sizeof(int);
         switch (params[i].param) {
             case Z_DEFLATE_LEVEL:
-                if (params[i].size < sizeof(int))
+                if (buf_problem)
                     params[i].status = Z_BUF_ERROR;
                 else
                     *(int *)params[i].buf = s->level;
                 break;
             case Z_DEFLATE_STRATEGY:
-                if (params[i].size < sizeof(int))
+                if (buf_problem)
                     params[i].status = Z_BUF_ERROR;
                 else
                     *(int *)params[i].buf = s->strategy;
                 break;
             case Z_DEFLATE_REPRODUCIBLE:
-                if (params[i].size < sizeof(int))
+                if (buf_problem)
                     params[i].status = Z_BUF_ERROR;
                 else
                     *(int *)params[i].buf = s->reproducible;

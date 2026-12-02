@@ -98,6 +98,11 @@ endif()
 option(WITH_GZFILEOP "Compile with support for gzFile related functions" ON)
 option(ZLIB_COMPAT "Compile with zlib compatible API" OFF)
 option(ZLIB_ALIASES "Provide zlib compatible CMake targets" ON)
+if(NOT ZLIB_COMPAT)
+    option(WITH_COMPAT_HEADER
+        "Install zlib-ng-compat.h, the header aliasing the zlib API onto the native zlib-ng API. WARNING: it is a best effort porting aid, applications using it must link zlib-ng instead of zlib and it does not hide every type difference."
+        ON)
+endif()
 option(WITH_OPTIM "Build with optimisation" ON)
 option(WITH_ALL_FALLBACKS "Build all generic fallback functions (Useful for Gbench)" OFF)
 option(WITH_REDUCED_MEM "Reduced memory usage for special cases (reduces performance)" OFF)
@@ -594,9 +599,11 @@ endif()
 #
 # Check whether compiler supports -fno-semantic-interposition parameter
 #
-set(CMAKE_REQUIRED_FLAGS "${ADDITIONAL_CHECK_FLAGS}")
-check_c_compiler_flag(-fno-semantic-interposition HAVE_NO_INTERPOSITION)
-set(CMAKE_REQUIRED_FLAGS)
+if(NOT ((MINGW OR MSYS) AND CMAKE_LINKER MATCHES "lld"))
+    set(CMAKE_REQUIRED_FLAGS "${ADDITIONAL_CHECK_FLAGS}")
+    check_c_compiler_flag(-fno-semantic-interposition HAVE_NO_INTERPOSITION)
+    set(CMAKE_REQUIRED_FLAGS)
+endif()
 
 #
 # Check if we can hide zlib internal symbols that are linked between separate source files using hidden
@@ -697,7 +704,7 @@ endif()
 # Enable reduced memory configuration
 #
 if(WITH_REDUCED_MEM)
-    add_definitions(-DHASH_SIZE=32768u -DGZBUFSIZE=8192 -DNO_LIT_MEM)
+    add_definitions(-DHASH_SIZE=32768u -DGZBUFSIZE=8192 -DW_BUF_MIN=8192)
     message(STATUS "Configured for reduced memory environment")
 endif()
 
@@ -1502,7 +1509,7 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
         if(HAVE_NO_INTERPOSITION)
             set_target_properties(zlib-ng PROPERTIES COMPILE_FLAGS "-fno-semantic-interposition")
         endif()
-        if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL AIX)
+	if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL AIX AND NOT CMAKE_SYSTEM_NAME STREQUAL SunOS)
             if(NOT ZLIB_COMPAT)
                 add_definitions(-DHAVE_SYMVER)
             endif()
@@ -1511,15 +1518,19 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
             endif()
             configure_file(${CMAKE_CURRENT_SOURCE_DIR}/zlib${SUFFIX}.map.in
                 ${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map @ONLY)
-            set_target_properties(zlib-ng PROPERTIES LINK_FLAGS
-                "-Wl,--version-script,\"${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map\"")
+            if(NOT ((MINGW OR MSYS) AND CMAKE_LINKER MATCHES "lld"))
+                set_target_properties(zlib-ng PROPERTIES LINK_FLAGS
+                    "-Wl,--version-script,\"${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map\"")
+            endif()
         endif()
     endif()
     if(MINGW OR MSYS)
         configure_file(${CMAKE_CURRENT_SOURCE_DIR}/zlib${SUFFIX}.map.in
             ${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map @ONLY)
-        set_target_properties(zlib-ng PROPERTIES LINK_FLAGS
-            "-Wl,--version-script,\"${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map\"")
+        if (NOT CMAKE_LINKER MATCHES "lld")
+            set_target_properties(zlib-ng PROPERTIES LINK_FLAGS
+                "-Wl,--version-script,\"${CMAKE_CURRENT_BINARY_DIR}/zlib${SUFFIX}.map\"")
+        endif()
     endif()
     if(MSYS)
         # Suppress version number from shared library name
@@ -1579,6 +1590,10 @@ if(NOT SKIP_INSTALL_HEADERS AND NOT SKIP_INSTALL_ALL)
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" RENAME zlib_name_mangling${SUFFIX}.h)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/zconf${SUFFIX}.h
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" RENAME zconf${SUFFIX}.h)
+    if(WITH_COMPAT_HEADER AND NOT ZLIB_COMPAT)
+        install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/zlib-ng-compat.h
+            DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
 endif()
 if (ZLIB_COMPAT)
     set(PACKAGE_CONFIGNAME zlib)
@@ -1661,6 +1676,10 @@ message("CURRENT_SOURCE_DIR: ${propval}\n")
 add_feature_info(WITH_GZFILEOP WITH_GZFILEOP "Compile with support for gzFile related functions")
 add_feature_info(ZLIB_COMPAT ZLIB_COMPAT "Compile with zlib compatible API")
 add_feature_info(ZLIB_ALIASES ZLIB_ALIASES "Compile with zlib compatible CMake targets")
+if(NOT ZLIB_COMPAT)
+    add_feature_info(WITH_COMPAT_HEADER WITH_COMPAT_HEADER
+        "Install zlib-ng-compat.h, WARNING: best effort zlib API alias header for porting, applications must link zlib-ng")
+endif()
 add_feature_info(BUILD_TESTING BUILD_TESTING "Build test binaries")
 add_feature_info(WITH_SANITIZER WITH_SANITIZER "Enable sanitizer testing support")
 add_feature_info(WITH_GTEST WITH_GTEST "Build tests using Gtest framework")

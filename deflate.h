@@ -27,14 +27,6 @@
 #  define GZIP
 #endif
 
-/* LIT_MEM uses separate distance/length buffers instead of the overlaid sym_buf.
-   This uses ~20% more memory but is 1-2% faster on platforms without fast unaligned
-   access. By default, LIT_MEM is only enabled when OPTIMAL_CMP < 32. Define LIT_MEM
-   to force separate buffers, or NO_LIT_MEM to force sym_buf usage. */
-#if !defined(LIT_MEM) && !defined(NO_LIT_MEM) && (OPTIMAL_CMP < 32)
-#  define LIT_MEM
-#endif
-
 /* ===========================================================================
  * Internal compression state.
  */
@@ -297,16 +289,7 @@ struct ALIGNED_(64) internal_state {
 
                 /* Cacheline 3 */
 
-#ifdef LIT_MEM
-#   define LIT_BUFS 5
-    uint16_t *d_buf;              /* buffer for distances */
-    unsigned char *l_buf;         /* buffer for literals/lengths */
-#else
-#   define LIT_BUFS 4
     unsigned char *sym_buf;       /* buffer for distances and literals/lengths */
-    void *lit_mem_pad;            /* unused, pads this branch out to the LIT_MEM one */
-#endif
-
     unsigned int sym_next;        /* running index in symbol buffer */
     unsigned int sym_end;         /* symbol table full when sym_next reaches this */
 
@@ -354,8 +337,11 @@ struct ALIGNED_(64) internal_state {
      * refills happen at the same positions as with a 2 * w_size buffer.
      */
 
+    uint32_t max_dist;
+    /* Longest match distance, set by deflateInit2() from the window buffer size */
+
     /* Reserved for future use and alignment purposes */
-    int32_t reserved[18];
+    int32_t reserved[17];
 };
 
 typedef enum {
@@ -427,7 +413,7 @@ static inline void put_uint64(deflate_state *s, uint64_t lld) {
  * See deflate.c for comments about the STD_MIN_MATCH+1.
  */
 
-#define MAX_DIST(s)  ((s)->w_size - MIN_LOOKAHEAD)
+#define MAX_DIST(s)  ((s)->max_dist)
 /* In order to simplify the code, particularly on 16 bit machines, match
  * distances are limited to MAX_DIST instead of WSIZE.
  */
@@ -435,10 +421,15 @@ static inline void put_uint64(deflate_state *s, uint64_t lld) {
 #define W_MASK(s)  ((s)->w_size - 1)
 /* Window mask: w_size is always a power of 2, so w_mask = w_size - 1 */
 
-#define W_BUF_SIZE(wsize) MAX(2 * (wsize), 32768)
-/* Size of the physical window buffer. At least 32K, so small compression
- * windows slide rarely instead of every w_size bytes. 16-bit head and prev
- * entries cap the buffer at 64K.
+#ifndef W_BUF_MIN
+#  define W_BUF_MIN 32768
+#endif
+/* Smallest physical window buffer. WITH_REDUCED_MEM lowers it to 8K. */
+
+#define W_BUF_SIZE(wsize) MAX(2 * (wsize), W_BUF_MIN)
+/* Size of the physical window buffer. By default, it is at least 32K so small
+ * compression windows slide rarely instead of every w_size bytes. 16-bit head
+ * and prev entries cap the buffer at 64K.
  */
 
 #define W_BITS(s)  zng_ctz32((s)->w_size)
