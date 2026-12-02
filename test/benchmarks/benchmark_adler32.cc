@@ -56,6 +56,7 @@ public:
     BENCHMARK_DEFINE_F(adler32, name)(benchmark::State& state) { \
         if (!(support_flag)) { \
             state.SkipWithError("CPU does not support " #name); \
+            return; \
         } \
         Bench(state, hashfunc, 0); \
     } \
@@ -67,6 +68,7 @@ public:
     BENCHMARK_DEFINE_F(adler32, ALIGNED_NAME(name))(benchmark::State& state) { \
         if (!(support_flag)) { \
             state.SkipWithError("CPU does not support " #name); \
+            return; \
         } \
         Bench(state, hashfunc, 1); \
     } \
@@ -87,6 +89,9 @@ BENCHMARK_ADLER32(native, native_adler32, 1);
 
 #ifdef ARM_NEON
 BENCHMARK_ADLER32(neon, adler32_neon, test_cpu_features.arm.has_neon);
+#endif
+#ifdef ARM_NEON_DOTPROD
+BENCHMARK_ADLER32(neon_dotprod, adler32_neon_dotprod, test_cpu_features.arm.has_neon && test_cpu_features.arm.has_dotprod);
 #endif
 
 #ifdef PPC_VMX

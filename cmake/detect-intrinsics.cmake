@@ -28,7 +28,10 @@ macro(check_armv8_compiler_flag)
     # Check whether compiler supports ARMv8 inline asm
     set(CMAKE_REQUIRED_FLAGS "${ARMV8FLAG} ${NATIVEFLAG} ${ZNOLTOFLAG}")
     check_c_source_compiles(
-        "unsigned int f(unsigned int a, unsigned int b) {
+        "#ifdef __clang__
+        __attribute__((target(\"crc\")))
+        #endif
+        unsigned int f(unsigned int a, unsigned int b) {
             unsigned int c;
         #ifdef __aarch64__
             __asm__( \"crc32w %w0, %w1, %w2\" : \"=r\" (c) : \"r\" (a), \"r\" (b));
@@ -46,6 +49,9 @@ macro(check_armv8_compiler_flag)
         #include <intrin.h>
         #else
         #include <arm_acle.h>
+        #endif
+        #ifdef __clang__
+        __attribute__((target(\"crc\")))
         #endif
         unsigned int f(unsigned int a, unsigned int b) {
             return __crc32w(a, b);
@@ -81,10 +87,16 @@ macro(check_armv8_pmull_eor3_compiler_flag)
         #if defined(_MSC_VER) && !defined(__clang__)
         __n128 f(__n64 a, __n64 b) {
         #else
+        #ifdef __clang__
+        __attribute__((target(\"aes\")))
+        #endif
         poly128_t f(poly64_t a, poly64_t b) {
         #endif
             return vmull_p64(a, b);
         }
+        #ifdef __clang__
+        __attribute__((target(\"sha3\")))
+        #endif
         uint64x2_t g(uint64x2_t a, uint64x2_t b, uint64x2_t c) {
             return veor3q_u64(a, b, c);
         }
@@ -331,6 +343,33 @@ macro(check_neon_ld4_intrinsics)
         int32x4x4_t f(int var[16]) { return vld1q_s32_x4(var); }
         int main(void) { return 0; }"
         NEON_HAS_LD4)
+    set(CMAKE_REQUIRED_FLAGS)
+endmacro()
+
+macro(check_neon_dotprod_compiler_flag)
+    if(NOT NATIVEFLAG)
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+            set(NEONDOTPRODFLAG "-march=armv8.2-a+dotprod")
+        endif()
+    endif()
+    set(CMAKE_REQUIRED_FLAGS "${NEONDOTPRODFLAG} ${NATIVEFLAG} ${ZNOLTOFLAG}")
+    check_c_source_compiles(
+        "#if defined(_MSC_VER) && !defined(__clang__) && (defined(_M_ARM64) || defined(_M_ARM64EC))
+        #  include <arm64_neon.h>
+        #else
+        #  include <arm_neon.h>
+        #endif
+        #ifdef __clang__
+        __attribute__((target(\"dotprod\")))
+        #endif
+        int main(void) {
+            uint8x16_t a = vdupq_n_u8(1);
+            uint8x16_t b = vdupq_n_u8(2);
+            uint32x4_t c = vdupq_n_u32(0);
+            c = vdotq_u32(c, a, b);
+            return vgetq_lane_u32(c, 0);
+        }"
+        NEON_HAS_DOTPROD)
     set(CMAKE_REQUIRED_FLAGS)
 endmacro()
 

@@ -196,6 +196,15 @@ jobs:
             cmake-args: -DZLIB_COMPAT=ON -DWITH_SANITIZER=Undefined
             coverage: ubuntu_gcc_aarch64_compat_ubsan
 
+          - name: Ubuntu Clang ARMv7-A
+            os: ubuntu-24.04-arm
+            cache-key: armhf
+            compiler: clang
+            cxx-compiler: clang++
+            cmake-args: -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-armv7a-clang.cmake -DWITH_ARMV8=OFF
+            packages: qemu-user crossbuild-essential-armhf
+            # Coverage disabled for Clang
+
           - name: Ubuntu Clang AARCH64 MSAN
             os: ubuntu-24.04-arm
             compiler: clang
@@ -520,6 +529,12 @@ jobs:
             cmake-args: -G "Visual Studio 18 2026" -A x64 -T v145 -DCMAKE_C_STANDARD=23 -DWITH_BENCHMARKS=ON
             # Coverage disabled for msvc
 
+          - name: Windows MSVC 2026 v145 Win64 C23 Compat
+            os: windows-2025-vs2026
+            compiler: cl
+            cmake-args: -G "Visual Studio 18 2026" -A x64 -T v145 -DCMAKE_C_STANDARD=23 -DWITH_BENCHMARKS=ON -DZLIB_COMPAT=ON
+            # Coverage disabled for msvc
+
           - name: Windows MSVC 2022 v143 Win32
             os: windows-2022
             compiler: cl
@@ -714,7 +729,7 @@ jobs:
             coverage: macos_clang_arm64_ubsan
 
           - name: macOS Clang (ARM64) Native Instructions
-            os: macos-latest
+            os: macos-26
             compiler: clang
             cxx-compiler: clang++
             cmake-args: -DWITH_NATIVE_INSTRUCTIONS=ON
@@ -759,12 +774,12 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       with:
         show-progress: false
 
     - name: Checkout test corpora
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       # Don't test the extra corpora with Sanitizer builds or RISC-V or e2k or Intel SDE, due to their slow testing.
       if: ${{ !contains(matrix.name, 'RISC-V') && !contains(matrix.name, 'e2k') && !contains(matrix.cmake-args, 'WITH_SANITIZER') && !contains(matrix.name, 'SDE') }}
       with:
@@ -798,7 +813,7 @@ jobs:
 
     - name: Restore cached Python packages (Cygwin)
       if: runner.os == 'Windows' && contains(matrix.name, 'Cygwin')
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: D:\cygwin\home\runneradmin\.cache
         key: cygwin-pip-cache
@@ -910,6 +925,7 @@ jobs:
       run: |
         brew update
         brew install ninja ${{ matrix.packages }}
+        brew trust --formula coverallsapp/coveralls/coveralls
       env:
         HOMEBREW_NO_INSTALL_CLEANUP: 1
 
@@ -921,7 +937,7 @@ jobs:
     - name: Cache MCST LCC ${{ matrix.toolchain }} (Ubuntu)
       if: contains(matrix.name, 'e2k')
       id: cache-lcc
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: /opt/mcst
         key: cache-lcc-${{ matrix.toolchain }}
@@ -938,7 +954,7 @@ jobs:
     - name: Cache MCST QEMU (Ubuntu)
       if: contains(matrix.name, 'e2k')
       id: cache-qemu-e2k-static
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: /usr/local/bin/qemu-e2k-static
         key: cache-qemu-e2k-static-2026-02-24
@@ -954,7 +970,7 @@ jobs:
     - name: Cache Intel(R) Software Development Emulator (Ubuntu)
       if: contains(matrix.name, 'SDE')
       id: cache-intel-sde
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: /opt/sde-external-10.8.0-2026-03-15-lin
         key: cache-intel-sde-10.8.0-2026-03-15
@@ -991,7 +1007,7 @@ jobs:
     - name: Cache LLVM C++ libraries (MSAN)
       if: contains(matrix.name, 'MSAN') && startsWith(matrix.compiler, 'clang')
       id: cache-llvm
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: |
           ${{ env.LLVM_BUILD_DIR }}/lib
