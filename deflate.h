@@ -272,8 +272,7 @@ struct ALIGNED_(64) internal_state {
     int32_t bi_valid;           /* Number of valid bits in bi_buf.
                                  * All bits above the last valid bit are always zero. */
 
-    int heap_len;               /* number of elements in the heap */
-    int heap_max;               /* element of largest frequency */
+    int32_t padding[2];         /* Keeps Cacheline 3 aligned */
 
                 /* used by trees.c: */
     unsigned int  lit_bufsize;
@@ -320,14 +319,8 @@ struct ALIGNED_(64) internal_state {
     uint16_t bl_count[MAX_BITS+1];
     /* number of codes at each bit length for an optimal tree */
 
-    int heap[2*L_CODES+1];      /* heap used to build the Huffman trees */
-    /* The sons of heap[n] are heap[2*n] and heap[2*n+1]. heap[0] is not used.
-     * The same heap array is used to build all trees.
-     */
-
-    unsigned char depth[2*L_CODES+1];
-    /* Depth of each subtree used as tie breaker for trees of equal frequency
-     */
+    uint32_t pq_leaves[L_CODES+1];  /* build_tree() packed leaf entries */
+    uint32_t pq_scratch[L_CODES+1]; /* build_tree() radix buffer and internal node FIFO */
 
     /* Didn't use ct_data typedef below to suppress compiler warning */
     struct ct_data_s dyn_ltree[HEAP_SIZE];   /* literal and length tree */
@@ -351,7 +344,7 @@ struct ALIGNED_(64) internal_state {
     insert_batch_func insert_batch;
 
     /* Reserved for future use and alignment purposes */
-    int32_t reserved[19];
+    int32_t reserved[20];
 };
 
 typedef enum {

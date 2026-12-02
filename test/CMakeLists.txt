@@ -15,6 +15,8 @@ if(TEST_STOCK_ZLIB)
     add_definitions(-DTEST_STOCK_ZLIB)
 endif()
 
+add_definitions(-DTEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/data")
+
 add_executable(example example.c)
 configure_test_executable(example)
 target_link_libraries(example zlib-ng)
@@ -58,6 +60,10 @@ if(WITH_BENCHMARKS)
 endif()
 
 if(WITH_GTEST)
+    if(BUILD_SHARED_LIBS)
+        message(WARNING "Only shared libraries are enabled: gtest will test only exported functions and host processor specific optimizations.")
+    endif()
+
     # Google test requires at least C++11
     if(NOT DEFINED CMAKE_CXX_STANDARD)
         # Use older version of Google test to support older versions of GCC
@@ -115,6 +121,7 @@ if(WITH_GTEST)
 
     if(TARGET GTest::GTest)
         set(TEST_SRCS
+            test_main.cc
             test_chunked.cc
             test_compress.cc
             test_compress_bound.cc
@@ -122,6 +129,8 @@ if(WITH_GTEST)
             test_deflate_bound.cc
             test_deflate_copy.cc
             test_deflate_dict.cc
+            test_deflate_gh_361.cc
+            test_deflate_gh_364.cc
             test_deflate_hash_head_0.cc
             test_deflate_header.cc
             test_deflate.cc
@@ -130,12 +139,17 @@ if(WITH_GTEST)
             test_deflate_prime.cc
             test_deflate_quick_bi_valid.cc
             test_deflate_quick_block_open.cc
+            test_deflate_quick_gh_382.cc
             test_deflate_tune.cc
             test_dict.cc
             test_dict_params.cc
             test_inflate_adler32.cc
             test_inflate_back.cc
             test_inflate_copy.cc
+            test_inflate_cve.cc
+            test_inflate_far_distance.cc
+            test_inflate_gh_1600.cc
+            test_inflate_mark.cc
             test_raw.cc
             test_small_window.cc
             )
@@ -145,16 +159,21 @@ if(WITH_GTEST)
         endif()
 
         if(NOT TEST_STOCK_ZLIB)
+            if(NOT BUILD_SHARED_LIBS)
+                list(APPEND TEST_SRCS
+                    test_adler32.cc           # adler32_neon(), etc
+                    test_adler32_copy.cc      # adler32_copy implementations
+                    test_compare256.cc        # compare256_neon(), etc
+                    test_compare256_rle.cc    # compare256_rle(), etc
+                    test_crc32.cc             # crc32_armv8(), etc
+                    test_crc32_copy.cc        # crc32_copy implementations
+                    )
+            endif()
+
             list(APPEND TEST_SRCS
-                test_adler32.cc               # adler32_neon(), etc
-                test_adler32_copy.cc          # adler32_copy implementations
-                test_compare256.cc            # compare256_neon(), etc
-                test_compare256_rle.cc        # compare256_rle(), etc
-                test_crc32.cc                 # crc32_armv8(), etc
-                test_crc32_copy.cc            # crc32_copy implementations
                 test_deflate_deterministic.cc # deterministic output after deflateReset
+                test_inflate_long_codes.cc    # MAX_LEN_ROOT_BITS, etc
                 test_inflate_sync.cc          # expects a certain compressed block layout
-                test_main.cc                  # cpu_check_features()
                 test_version.cc               # expects a fixed version string
                 )
         endif()
@@ -207,7 +226,7 @@ if(WITH_GTEST)
         endif()
 
         if(BUILD_SHARED_LIBS)
-            target_link_libraries(gtest_zlib GTest::Main)
+            target_compile_definitions(gtest_zlib PUBLIC GTEST_SHARED_ZLIB)
         endif()
         target_link_libraries(gtest_zlib GTest::GTest)
 

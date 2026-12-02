@@ -188,7 +188,7 @@ elseif(BASEARCH_X86_FOUND)
     cmake_dependent_option(WITH_VPCLMULQDQ "Build with VPCLMULQDQ" ON "WITH_PCLMULQDQ;WITH_AVX2" OFF)
 endif()
 
-option(INSTALL_UTILS "Copy minigzip and minideflate during install" OFF)
+option(INSTALL_UTILS "Copy minigzip, minideflate and zran during install" OFF)
 
 mark_as_advanced(FORCE
     ZLIB_SYMBOL_PREFIX
@@ -1363,12 +1363,14 @@ if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
         else()
             set(DEF_FILE "zlib.def")
         endif()
+        set(RC_FILE "zlib1.rc")
     else()
         set(DEF_FILE "zlib-ng.def")
+        set(RC_FILE "zlib-ng2.rc")
     endif()
 
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/win32/${DEF_FILE}.in ${CMAKE_CURRENT_BINARY_DIR}/${DEF_FILE})
-    set(ZLIB_DLL_SRCS ${CMAKE_CURRENT_BINARY_DIR}/${DEF_FILE} win32/zlib${SUFFIX}1.rc)
+    set(ZLIB_DLL_SRCS ${CMAKE_CURRENT_BINARY_DIR}/${DEF_FILE} win32/${RC_FILE})
 endif()
 
 if(NOT DEFINED BUILD_SHARED_LIBS)
@@ -1429,6 +1431,9 @@ if(WIN32)
     # Shared library
     if(NOT DEFINED BUILD_SHARED_LIBS OR BUILD_SHARED_LIBS)
         set_target_properties(zlib-ng PROPERTIES OUTPUT_NAME zlib${SUFFIX})
+        if(MINGW)
+            set(CMAKE_SHARED_LIBRARY_PREFIX "")
+        endif()
         if(NOT MSVC)
             set_target_properties(zlib-ng PROPERTIES ARCHIVE_OUTPUT_NAME z${SUFFIX})
         endif()
@@ -1612,11 +1617,6 @@ if(BUILD_TESTING)
     enable_testing()
 
     if(BUILD_SHARED_LIBS)
-        if(WITH_GTEST)
-            message(STATUS "Disabling gtest because only shared libraries are enabled")
-            set(WITH_GTEST OFF)
-        endif()
-
         if(WITH_BENCHMARKS OR WITH_BENCHMARK_APPS)
             message(STATUS "Disabling google benchmarks because only shared libraries are enabled")
             set(WITH_BENCHMARKS OFF)
@@ -1693,7 +1693,7 @@ elseif(BASEARCH_X86_FOUND OR BASEARCH_E2K_FOUND)
     add_feature_info(WITH_VPCLMULQDQ WITH_VPCLMULQDQ "Build with VPCLMULQDQ")
 endif()
 
-add_feature_info(INSTALL_UTILS INSTALL_UTILS "Copy minigzip and minideflate during install")
+add_feature_info(INSTALL_UTILS INSTALL_UTILS "Copy minigzip, minideflate and zran during install")
 
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES)
 
