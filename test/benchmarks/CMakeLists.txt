@@ -37,6 +37,11 @@ if(NOT benchmark_FOUND)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
         target_compile_options(benchmark PRIVATE -Wno-maybe-uninitialized)
     endif()
+
+    # LCC: Suppress warnings in Google Benchmark
+    if(CMAKE_CXX_COMPILER_ID MATCHES "LCC")
+        target_compile_options(benchmark PRIVATE -Wno-invalid-offsetof -Wno-unused-function -Wno-conversion -Wno-error)
+    endif()
 endif()
 
 # Public API benchmarks
@@ -53,6 +58,7 @@ set(BENCH_PUBLIC_SRCS
 set(BENCH_INTERNAL_SRCS
     benchmark_adler32.cc
     benchmark_adler32_copy.cc
+    benchmark_chunkmemset.cc
     benchmark_compare256.cc
     benchmark_compare256_rle.cc
     benchmark_crc32.cc

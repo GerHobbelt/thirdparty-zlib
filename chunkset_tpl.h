@@ -124,12 +124,10 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
      * dispatching to this function, more */
     if (out < from && dist < len) {
 #ifdef HAVE_MASKED_READWRITE
-        /* We can still handle this case if we can mitigate over writing _and_ we
-         * fit the entirety of the copy length with one load */
         if (len <= sizeof(chunk_t)) {
-            /* Tempting to add a goto to the block below but hopefully most compilers
-             * collapse these identical code segments as one label to jump to */
-            return CHUNKCOPY(out, from, len);
+            loadchunk_masked(from, &chunk_load, len);
+            storechunk_masked(out, &chunk_load, len);
+            return out + len;
         }
 #endif
         /* Here the memmove semantics match perfectly, as when this happens we are
@@ -138,10 +136,13 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
         return out + len;
     }
 
+#ifndef HAVE_CHUNKMEMSET_1
     if (dist == 1) {
         memset(out, *from, len);
         return out + len;
-    } else if (dist >= sizeof(chunk_t)) {
+    } else
+#endif
+    if (dist >= len || dist >= sizeof(chunk_t)) {
         return CHUNKCOPY(out, from, len);
     }
 
@@ -153,7 +154,7 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
      * also can merge an assert and some remainder peeling behavior into the same code blocks,
      * making the code a little smaller.  */
 #ifdef HAVE_HALF_CHUNK
-    if (len <= sizeof(halfchunk_t)) {
+    if (dist > 1 && len <= sizeof(halfchunk_t)) {
         if (dist >= sizeof(halfchunk_t))
             return HALFCHUNKCOPY(out, from, len);
 
@@ -172,6 +173,12 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
     }
 #endif
 
+#ifdef HAVE_CHUNKMEMSET_1
+    /* Broadcast + chunk store beats memset on NEON/AVX2/AVX-512 */
+    if (dist == 1) {
+        chunkmemset_1(from, &chunk_load);
+    } else
+#endif
 #ifdef HAVE_CHUNKMEMSET_2
     if (dist == 2) {
         chunkmemset_2(from, &chunk_load);
@@ -193,6 +200,15 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
     } else
 #endif
     chunk_load = GET_CHUNK_MAG(from, &chunk_mod, dist);
+
+    if (len <= sizeof(chunk_t)) {
+#ifdef HAVE_MASKED_READWRITE
+        storechunk_masked(out, &chunk_load, len);
+#else
+        storechunk(out, &chunk_load);
+#endif
+        return out + len;
+    }
 
     adv_amount = sizeof(chunk_t) - chunk_mod;
 
@@ -217,8 +233,17 @@ static inline uint8_t* CHUNKMEMSET(uint8_t *out, uint8_t *from, size_t len) {
 rem_bytes:
 #endif
     if (len) {
-        memcpy(out, &chunk_load, len);
+#ifdef HAVE_MASKED_READWRITE
+        storechunk_masked(out, &chunk_load, len);
         out += len;
+#else
+        uint8_t *chunk_p = (uint8_t *)&chunk_load;
+        if (len & 16) { memcpy(out, chunk_p, 16); out += 16; chunk_p += 16; }
+        if (len & 8) { memcpy(out, chunk_p, 8); out += 8; chunk_p += 8; }
+        if (len & 4) { memcpy(out, chunk_p, 4); out += 4; chunk_p += 4; }
+        if (len & 2) { memcpy(out, chunk_p, 2); out += 2; chunk_p += 2; }
+        if (len & 1) { *out++ = *chunk_p; }
+#endif
     }
 
     return out;

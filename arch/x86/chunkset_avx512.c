@@ -16,6 +16,7 @@ typedef __m128i halfchunk_t;
 typedef __mmask32 mask_t;
 typedef __mmask16 halfmask_t;
 
+#define HAVE_CHUNKMEMSET_1
 #define HAVE_CHUNKMEMSET_2
 #define HAVE_CHUNKMEMSET_4
 #define HAVE_CHUNKMEMSET_8
@@ -32,6 +33,10 @@ static inline halfmask_t gen_half_mask(size_t len) {
 
 static inline mask_t gen_mask(size_t len) {
    return (mask_t)_bzhi_u32(0xFFFFFFFF, (unsigned)len);
+}
+
+static inline void chunkmemset_1(uint8_t *from, chunk_t *chunk) {
+    *chunk = _mm256_set1_epi8(*from);
 }
 
 static inline void chunkmemset_2(uint8_t *from, chunk_t *chunk) {
@@ -66,6 +71,14 @@ static inline void loadchunk(uint8_t const *s, chunk_t *chunk) {
 
 static inline void storechunk(uint8_t *out, chunk_t *chunk) {
     _mm256_storeu_si256((__m256i *)out, *chunk);
+}
+
+static inline void loadchunk_masked(uint8_t const *s, chunk_t *chunk, size_t len) {
+    *chunk = _mm256_maskz_loadu_epi8(gen_mask(len), s);
+}
+
+static inline void storechunk_masked(uint8_t *out, chunk_t *chunk, size_t len) {
+    _mm256_mask_storeu_epi8(out, gen_mask(len), *chunk);
 }
 
 static inline uint8_t* CHUNKCOPY(uint8_t *out, uint8_t const *from, size_t len) {
