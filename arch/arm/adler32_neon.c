@@ -5,9 +5,11 @@
  *   Adam Stylinski <kungfujesus06@gmail.com>
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
+
 #ifdef ARM_NEON
-#include "neon_intrins.h"
+
 #include "zbuild.h"
+#include "neon_intrins.h"
 #include "adler32_p.h"
 
 static const uint16_t ALIGNED_(64) taps[64] = {

@@ -3,9 +3,10 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
-#if defined(ARM_SIMD)
-#include "acle_intrins.h"
+#ifdef ARM_SIMD
+
 #include "zbuild.h"
+#include "acle_intrins.h"
 #include "deflate.h"
 
 /* SIMD version of hash_chain rebase */

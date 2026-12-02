@@ -7,10 +7,10 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+#ifdef LOONGARCH_LSX
+
 #include "zbuild.h"
 #include "adler32_p.h"
-
-#ifdef LOONGARCH_LSX
 
 #include <lsxintrin.h>
 #include "lsxintrin_ext.h"
@@ -49,8 +49,7 @@ rem_peel:
 
     while (len >= 16) {
 
-        k = MIN(len, NMAX);
-        k -= k % 16;
+        k = ALIGN_DOWN(MIN(len, NMAX), 16);
         len -= k;
 
         vs1 = __lsx_vinsgr2vr_w(zero, adler0, 0);

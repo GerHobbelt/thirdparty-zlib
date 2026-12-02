@@ -12,6 +12,8 @@
  * relicensed under the zlib license.
  */
 
+#ifdef S390_CRC32_VX
+
 #include "zbuild.h"
 #include "arch_functions.h"
 
@@ -210,7 +212,7 @@ uint32_t Z_INTERNAL crc32_s390_vx(uint32_t crc, const unsigned char *buf, size_t
         crc = crc32_braid(crc, buf, prealign);
         buf += prealign;
     }
-    aligned = len & ~VX_ALIGN_MASK;
+    aligned = ALIGN_DOWN(len, VX_ALIGNMENT);
     remaining = len & VX_ALIGN_MASK;
 
     crc = ~crc32_le_vgfm_16(~crc, buf, aligned);
@@ -226,3 +228,5 @@ Z_INTERNAL uint32_t crc32_copy_s390_vx(uint32_t crc, uint8_t *dst, const uint8_t
     memcpy(dst, src, len);
     return crc;
 }
+
+#endif

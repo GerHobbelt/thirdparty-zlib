@@ -4,7 +4,6 @@
  */
 
 #include "zbuild.h"
-#include "zendian.h"
 #include "zutil.h"
 #include "inftrees.h"
 #include "inflate.h"
@@ -153,30 +152,32 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
         Z_TOUCH(here);
         DROPBITS(here.bits);
         if (here.op == 0) {
+            TRACE_LITERAL(here.val);
             *out++ = (unsigned char)(here.val);
             here = lcode[hold & lmask];
             Z_TOUCH(here);
             DROPBITS(here.bits);
             if (here.op == 0) {
+                TRACE_LITERAL(here.val);
                 *out++ = (unsigned char)(here.val);
                 here = lcode[hold & lmask];
                 Z_TOUCH(here);
+            dolen:
                 DROPBITS(here.bits);
+                if (here.op == 0) {
+                    TRACE_LITERAL(here.val);
+                    *out++ = (unsigned char)(here.val);
+                    continue;
+                }
             }
         }
-      dolen:
         op = here.op;
-        if (op == 0) {                          /* literal */
-            Tracevv((stderr, here.val >= 0x20 && here.val < 0x7f ?
-                    "inflate:         literal '%c'\n" :
-                    "inflate:         literal 0x%02x\n", here.val));
-            *out++ = (unsigned char)(here.val);
-        } else if (op & 16) {                     /* length base */
+        if (op & 16) {                          /* length base */
             len = here.val;
-            op &= MAX_BITS;                       /* number of extra bits */
+            op &= MAX_BITS;                     /* number of extra bits */
             len += BITS(op);
             DROPBITS(op);
-            Tracevv((stderr, "inflate:         length %u\n", len));
+            TRACE_LENGTH(len);
             here = dcode[hold & dmask];
             Z_TOUCH(here);
             if (bits < MAX_BITS + MAX_DIST_EXTRA_BITS) {
@@ -196,7 +197,7 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
                 }
 #endif
                 DROPBITS(op);
-                Tracevv((stderr, "inflate:         distance %u\n", dist));
+                TRACE_DISTANCE(dist);
                 op = (unsigned)(out - beg);     /* max distance in output */
                 if (dist > op) {                /* see if copy from window */
                     op = dist - op;             /* distance back in window */
@@ -291,10 +292,9 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
         } else if ((op & 64) == 0) {              /* 2nd level length code */
             here = lcode[here.val + BITS(op)];
             Z_TOUCH(here);
-            DROPBITS(here.bits);
             goto dolen;
         } else if (op & 32) {                     /* end-of-block */
-            Tracevv((stderr, "inflate:         end of block\n"));
+            TRACE_END_OF_BLOCK();
             state->mode = TYPE;
             break;
         } else {
@@ -336,3 +336,20 @@ void Z_INTERNAL INFLATE_FAST(PREFIX3(stream) *strm, uint32_t start) {
    - Larger unrolled copy loops (three is about right)
    - Moving len -= 3 statement into middle of loop
  */
+
+ // Cleanup
+#undef CHUNKCOPY
+#undef CHUNKMEMSET
+#undef CHUNKMEMSET_SAFE
+#undef CHUNKSIZE
+#undef CHUNKUNROLL
+#undef HAVE_CHUNKCOPY
+#undef HAVE_CHUNKMEMSET_2
+#undef HAVE_CHUNKMEMSET_4
+#undef HAVE_CHUNKMEMSET_8
+#undef HAVE_CHUNKMEMSET_16
+#undef HAVE_CHUNK_MAG
+#undef HAVE_HALFCHUNKCOPY
+#undef HAVE_HALF_CHUNK
+#undef HAVE_MASKED_READWRITE
+#undef INFLATE_FAST

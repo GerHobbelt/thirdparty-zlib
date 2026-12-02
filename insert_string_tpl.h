@@ -20,13 +20,7 @@
  */
 
 #ifndef HASH_CALC_READ
-#  if BYTE_ORDER == LITTLE_ENDIAN
-#    define HASH_CALC_READ \
-        val = zng_memread_4(strstart);
-#  else
-#    define HASH_CALC_READ \
-        val = ZSWAP32(zng_memread_4(strstart));
-#  endif
+#  define HASH_CALC_READ val = Z_U32_FROM_LE(zng_memread_4(strstart));
 #endif
 
 /* ===========================================================================
@@ -117,3 +111,16 @@ Z_FORCEINLINE static void INSERT_STRING(deflate_state *const s, uint32_t str, ui
         }
     }
 }
+
+// Cleanup
+#undef HASH_SLIDE
+#undef HASH_CALC
+#undef HASH_CALC_READ
+#undef HASH_CALC_MASK
+#undef HASH_CALC_OFFSET
+#undef HASH_CALC_VAR
+#undef HASH_CALC_VAR_INIT
+#undef UPDATE_HASH
+#undef INSERT_STRING
+#undef QUICK_INSERT_STRING
+#undef QUICK_INSERT_VALUE
