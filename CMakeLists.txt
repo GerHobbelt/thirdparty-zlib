@@ -110,8 +110,8 @@ Useful when embedding into a larger library.
 Default is no prefix (empty prefix).")
 
 # Add multi-choice option
-set(WITH_SANITIZER AUTO CACHE STRING "Enable sanitizer support")
-set_property(CACHE WITH_SANITIZER PROPERTY STRINGS "None" "Memory" "Address" "Undefined" "Thread")
+set(WITH_SANITIZER OFF CACHE STRING "Enable sanitizer support")
+set_property(CACHE WITH_SANITIZER PROPERTY STRINGS "OFF" "Memory" "Address" "Undefined" "Thread")
 
 if(BASEARCH_ARM_FOUND)
     cmake_dependent_option(WITH_ARMV6 "Build with ARMv6 SIMD" ON ARCH_32BIT OFF)
@@ -137,6 +137,31 @@ elseif(BASEARCH_LOONGARCH_FOUND)
     option(WITH_CRC32_LA "Build with vectorized CRC32 on LoongArch" ON)
     option(WITH_LSX "Build with vectorized LSX on LoongArch" ON)
     cmake_dependent_option(WITH_LASX "Build with vectorized LASX on LoongArch" ON "WITH_LSX" OFF)
+elseif(BASEARCH_E2K_FOUND)
+    # Elbrus (e2k) is a VLIW architecture where performance is highly dependent on the compiler.
+    # The e2k architecture versions are backward compatible: v4, v5 will work on v6 but with
+    # less efficiency. It makes no sense to implement dynamic dispatching of functions - this will
+    # lead to a decrease performance, not an increase.
+    # Therefore the native build is used.
+
+    set(WITH_NATIVE_INSTRUCTIONS ON)
+    set(WITH_SSE2 ON)
+    set(WITH_SSSE3 ON)
+    set(WITH_SSE41 ON)
+    set(WITH_SSE42 ON)
+
+    if(ARCHVERSION LESS_EQUAL 5)
+        set(NATIVEFLAG "-mno-avx -mno-pclmul")
+        set(WITH_PCLMULQDQ OFF)
+    else()
+        set(NATIVEFLAG "-mno-avx")
+        set(WITH_PCLMULQDQ ON)
+    endif()
+
+    set(WITH_AVX2 OFF)
+    set(WITH_AVX512 OFF)
+    set(WITH_AVX512VNNI OFF)
+    set(WITH_VPCLMULQDQ OFF)
 elseif(BASEARCH_X86_FOUND)
     option(WITH_SSE2 "Build with SSE2" ON)
     cmake_dependent_option(WITH_SSSE3 "Build with SSSE3" ON "WITH_SSE2" OFF)
@@ -315,7 +340,7 @@ if(WITH_NATIVE_INSTRUCTIONS)
     if(NATIVE_ARCH_OVERRIDE)
         message(STATUS "WARNING: WITH_NATIVE_INSTRUCTIONS enabled, but running with NATIVE_ARCH_OVERRIDE: ${NATIVE_ARCH_OVERRIDE}")
         set(NATIVEFLAG "${NATIVE_ARCH_OVERRIDE}")
-    else()
+    elseif(NOT BASEARCH_E2K_FOUND)
         if(CMAKE_C_COMPILER_ID MATCHES "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
             check_c_compiler_flag(-march=native HAVE_MARCH_NATIVE)
             if(HAVE_MARCH_NATIVE)
@@ -616,42 +641,6 @@ endif()
 set(CMAKE_REQUIRED_FLAGS)
 
 #
-# check for __builtin_ctz() support in the compiler
-#
-set(CMAKE_REQUIRED_FLAGS ${ZNOLTOFLAG})
-check_c_source_compiles(
-    "int main(void) {
-        unsigned int zero = 0;
-        long test = __builtin_ctz(zero);
-        (void)test;
-        return 0;
-    }"
-    HAVE_BUILTIN_CTZ
-)
-if(HAVE_BUILTIN_CTZ)
-    add_definitions(-DHAVE_BUILTIN_CTZ)
-endif()
-set(CMAKE_REQUIRED_FLAGS)
-
-#
-# check for __builtin_ctzll() support in the compiler
-#
-set(CMAKE_REQUIRED_FLAGS ${ZNOLTOFLAG})
-check_c_source_compiles(
-    "int main(void) {
-        unsigned int zero = 0;
-        long test = __builtin_ctzll(zero);
-        (void)test;
-        return 0;
-    }"
-    HAVE_BUILTIN_CTZLL
-)
-if(HAVE_BUILTIN_CTZLL)
-    add_definitions(-DHAVE_BUILTIN_CTZLL)
-endif()
-set(CMAKE_REQUIRED_FLAGS)
-
-#
 # check for ptrdiff_t support
 #
 check_c_source_compiles(
@@ -732,6 +721,8 @@ elseif(BASEARCH_S360_FOUND)
     set(ARCHDIR "arch/s390")
 elseif(BASEARCH_LOONGARCH_FOUND)
     set(ARCHDIR "arch/loongarch")
+elseif(BASEARCH_E2K_FOUND)
+    set(ARCHDIR "arch/x86")
 elseif(BASEARCH_X86_FOUND)
     set(ARCHDIR "arch/x86")
     if(ARCH_32BIT)
@@ -999,7 +990,7 @@ if(WITH_OPTIM)
             endif()
         endif()
 
-    elseif(BASEARCH_X86_FOUND)
+    elseif(BASEARCH_X86_FOUND OR BASEARCH_E2K_FOUND)
         add_definitions(-DX86_FEATURES)
         list(APPEND ZLIB_ARCH_HDRS ${ARCHDIR}/x86_functions.h)
         if(WITH_RUNTIME_CPU_DETECTION)
@@ -1023,7 +1014,7 @@ if(WITH_OPTIM)
             check_sse2_intrinsics()
             if(HAVE_SSE2_INTRIN)
                 add_definitions(-DX86_SSE2)
-                set(SSE2_SRCS ${ARCHDIR}/chunkset_sse2.c ${ARCHDIR}/chorba_sse2.c ${ARCHDIR}/compare256_sse2.c ${ARCHDIR}/slide_hash_sse2.c)
+                set(SSE2_SRCS ${ARCHDIR}/chunkset_sse2.c ${ARCHDIR}/compare256_sse2.c ${ARCHDIR}/crc32_chorba_sse2.c ${ARCHDIR}/slide_hash_sse2.c)
                 list(APPEND ZLIB_ARCH_SRCS ${SSE2_SRCS})
                 if(ARCH_32BIT)
                     set_property(SOURCE ${SSE2_SRCS} PROPERTY COMPILE_FLAGS "${SSE2FLAG} ${NOLTOFLAG}")
@@ -1048,7 +1039,7 @@ if(WITH_OPTIM)
             check_sse41_intrinsics()
             if(HAVE_SSE41_INTRIN AND WITH_SSSE3)
                 add_definitions(-DX86_SSE41)
-                set(SSE41_SRCS ${ARCHDIR}/chorba_sse41.c)
+                set(SSE41_SRCS ${ARCHDIR}/crc32_chorba_sse41.c)
                 list(APPEND ZLIB_ARCH_SRCS ${SSE41_SRCS})
                 set_property(SOURCE ${SSE41_SRCS} PROPERTY COMPILE_FLAGS "${SSE41FLAG} ${NOLTOFLAG}")
             else()
@@ -1218,7 +1209,6 @@ set(ZLIB_PUBLIC_HDRS
 )
 set(ZLIB_PRIVATE_HDRS
     arch/generic/chunk_permute_table.h
-    arch/generic/compare256_p.h
     arch/generic/generic_functions.h
     adler32_p.h
     arch_functions.h
@@ -1289,11 +1279,6 @@ elseif(BASEARCH_X86_FOUND AND ARCH_64BIT AND WITH_SSE2)
         arch/generic/adler32_c.c
         arch/generic/crc32_braid_c.c
     )
-
-    # x86_64 does not need compare256 fallback if we have BUILTIN_CTZ
-    if(NOT HAVE_BUILTIN_CTZ)
-        list(APPEND ZLIB_GENERIC_SRCS arch/generic/compare256_c.c)
-    endif()
 else()
     list(APPEND ZLIB_GENERIC_SRCS ${ZLIB_ALL_FALLBACK_SRCS})
     add_definitions(-DWITH_ALL_FALLBACKS)
@@ -1603,7 +1588,7 @@ elseif(BASEARCH_LOONGARCH_FOUND)
     add_feature_info(WITH_CRC32_LA WITH_CRC32_LA "Build with vectorized CRC32 on LoongArch")
     add_feature_info(WITH_LSX WITH_LSX "Build with vectorized LSX on LoongArch")
     add_feature_info(WITH_LASX WITH_LASX "Build with vectorized LASX on LoongArch")
-elseif(BASEARCH_X86_FOUND)
+elseif(BASEARCH_X86_FOUND OR BASEARCH_E2K_FOUND)
     add_feature_info(WITH_SSE2 WITH_SSE2 "Build with SSE2")
     add_feature_info(WITH_SSSE3 WITH_SSSE3 "Build with SSSE3")
     add_feature_info(WITH_SSE41 WITH_SSE41 "Build with SSE41")
