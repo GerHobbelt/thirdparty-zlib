@@ -126,30 +126,6 @@ static inline void msan_unpoison_hist(struct dfltcc_param_v0 *param, void *hist)
     __msan_unpoison(hist, hl_low);
 }
 
-/* Return lengths of high (starting at param->ho) and low (starting at 0) fragments of the circular history buffer. */
-static inline void get_history_lengths(struct dfltcc_param_v0 *param, size_t *hl_high, size_t *hl_low) {
-    *hl_high = MIN(param->hl, HB_SIZE - param->ho);
-    *hl_low = param->hl - *hl_high;
-}
-
-/* Notify instrumentation about an upcoming read/write access to the circular history buffer. */
-static inline void instrument_read_write_hist(struct dfltcc_param_v0 *param, void *hist) {
-    size_t hl_high, hl_low;
-
-    get_history_lengths(param, &hl_high, &hl_low);
-    instrument_read_write(hist + param->ho, hl_high);
-    instrument_read_write(hist, hl_low);
-}
-
-/* Notify MSan about a completed write to the circular history buffer. */
-static inline void msan_unpoison_hist(struct dfltcc_param_v0 *param, void *hist) {
-    size_t hl_high, hl_low;
-
-    get_history_lengths(param, &hl_high, &hl_low);
-    __msan_unpoison(hist + param->ho, hl_high);
-    __msan_unpoison(hist, hl_low);
-}
-
 static inline dfltcc_cc dfltcc(int fn, void *param,
                                unsigned char **op1, size_t *len1,
                                z_const unsigned char **op2, size_t *len2, void *hist) {
