@@ -140,6 +140,7 @@ elseif(BASEARCH_RISCV_FOUND)
 elseif(BASEARCH_S360_FOUND)
     option(WITH_DFLTCC_DEFLATE "Build with DFLTCC intrinsics for compression on IBM Z" OFF)
     option(WITH_DFLTCC_INFLATE "Build with DFLTCC intrinsics for decompression on IBM Z" OFF)
+    option(WITH_DFLTCC_ENV "Enable runtime DFLTCC enable/disable via the DFLTCC environment variable" OFF)
     option(WITH_S390_VX "Build with S390 VX intrinsics on IBM Z" ON)
 
     # Provided for backward compatibility
@@ -625,37 +626,40 @@ if(HAVE_ATTRIBUTE_VISIBILITY_INTERNAL)
     add_definitions(-DHAVE_VISIBILITY_INTERNAL)
 endif()
 
-#
-# Check for __attribute__((aligned(x))) support in the compiler
-#
-check_c_source_compiles(
-    "int main(void) {
-        __attribute__((aligned(8))) int test = 0;
-        (void)test;
-        return 0;
-    }"
-    HAVE_ATTRIBUTE_ALIGNED FAIL_REGEX "aligned")
-if(HAVE_ATTRIBUTE_ALIGNED)
-    add_definitions(-DHAVE_ATTRIBUTE_ALIGNED)
-endif()
+# Skip on MSVC, where these probes always fail and CodeQL reports their TryCompile sources.
+if(NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    #
+    # Check for __attribute__((aligned(x))) support in the compiler
+    #
+    check_c_source_compiles(
+        "int main(void) {
+            __attribute__((aligned(8))) int test = 0;
+            (void)test;
+            return 0;
+        }"
+        HAVE_ATTRIBUTE_ALIGNED FAIL_REGEX "aligned")
+    if(HAVE_ATTRIBUTE_ALIGNED)
+        add_definitions(-DHAVE_ATTRIBUTE_ALIGNED)
+    endif()
 
-#
-# Check for __builtin_assume_aligned(x,n) support in the compiler
-#
-set(CMAKE_REQUIRED_FLAGS ${ZNOLTOFLAG})
-check_c_source_compiles(
-    "char *test(char *buffer) {
-        char *abuffer = __builtin_assume_aligned(buffer,64);
-        return abuffer;
-    }
-    int main() {
-        return 0;
-    }"
-    HAVE_BUILTIN_ASSUME_ALIGNED)
-if(HAVE_BUILTIN_ASSUME_ALIGNED)
-    add_definitions(-DHAVE_BUILTIN_ASSUME_ALIGNED)
+    #
+    # Check for __builtin_assume_aligned(x,n) support in the compiler
+    #
+    set(CMAKE_REQUIRED_FLAGS ${ZNOLTOFLAG})
+    check_c_source_compiles(
+        "char *test(char *buffer) {
+            char *abuffer = __builtin_assume_aligned(buffer,64);
+            return abuffer;
+        }
+        int main() {
+            return 0;
+        }"
+        HAVE_BUILTIN_ASSUME_ALIGNED)
+    if(HAVE_BUILTIN_ASSUME_ALIGNED)
+        add_definitions(-DHAVE_BUILTIN_ASSUME_ALIGNED)
+    endif()
+    set(CMAKE_REQUIRED_FLAGS)
 endif()
-set(CMAKE_REQUIRED_FLAGS)
 
 
 add_compile_options($<$<CONFIG:Debug>:-DZLIB_DEBUG>)
@@ -959,6 +963,23 @@ if(WITH_OPTIM)
         if(WITH_DFLTCC_INFLATE)
             add_definitions(-DS390_DFLTCC_INFLATE)
             list(APPEND ZLIB_ARCH_SRCS ${ARCHDIR}/dfltcc_inflate.c)
+        endif()
+        if(WITH_DFLTCC_DEFLATE OR WITH_DFLTCC_INFLATE)
+            list(APPEND ZLIB_ARCH_SRCS ${ARCHDIR}/dfltcc_common.c)
+            if(WITH_DFLTCC_ENV)
+                set_property(SOURCE ${ARCHDIR}/dfltcc_common.c APPEND
+                             PROPERTY COMPILE_DEFINITIONS DFLTCC_ENV)
+                # glibc requires _GNU_SOURCE; musl exposes it without but ignores the macro harmlessly
+                set(CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+                set(CMAKE_REQUIRED_FLAGS -Werror=implicit-function-declaration)
+                check_symbol_exists(secure_getenv "stdlib.h" HAVE_SECURE_GETENV)
+                set(CMAKE_REQUIRED_DEFINITIONS)
+                set(CMAKE_REQUIRED_FLAGS)
+                if(HAVE_SECURE_GETENV)
+                    set_property(SOURCE ${ARCHDIR}/dfltcc_common.c APPEND
+                                 PROPERTY COMPILE_DEFINITIONS HAVE_SECURE_GETENV)
+                endif()
+            endif()
         endif()
         if(WITH_S390_VX)
             check_s390_vx_intrinsics()
@@ -1672,6 +1693,7 @@ elseif(BASEARCH_RISCV_FOUND)
 elseif(BASEARCH_S360_FOUND)
     add_feature_info(WITH_DFLTCC_DEFLATE WITH_DFLTCC_DEFLATE "Build with DFLTCC intrinsics for compression on IBM Z")
     add_feature_info(WITH_DFLTCC_INFLATE WITH_DFLTCC_INFLATE "Build with DFLTCC intrinsics for decompression on IBM Z")
+    add_feature_info(WITH_DFLTCC_ENV WITH_DFLTCC_ENV "Enable runtime DFLTCC enable/disable via the DFLTCC environment variable")
     add_feature_info(WITH_S390_VX WITH_S390_VX "Build with S390 VX intrinsics on IBM Z")
 elseif(BASEARCH_LOONGARCH_FOUND)
     add_feature_info(WITH_CRC32_LA WITH_CRC32_LA "Build with vectorized CRC32 on LoongArch")
