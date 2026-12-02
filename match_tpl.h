@@ -53,8 +53,9 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
     /* The code is optimized for STD_MAX_MATCH-2 multiple of 16. */
     Assert(STD_MAX_MATCH == 258, "Code too clever");
 
-    scan = window + strstart;
     best_len = s->prev_length ? s->prev_length : STD_MIN_MATCH-1;
+    if (best_len >= lookahead)
+        return lookahead;
 
     /* Calculate read offset which should only extend an extra byte
      * to find the next best match length.
@@ -66,6 +67,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
             offset -= 4;
     }
 
+    scan = window + strstart;
     scan_start = zng_memread_8(scan);
     scan_end = zng_memread_8(scan+offset);
     mbase_end  = (mbase_start+offset);
@@ -107,7 +109,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
         /* Update offset-dependent variables */
         limit = limit_base+match_offset;
         if (cur_match <= limit)
-            goto break_matching;
+            return best_len;
         mbase_start -= match_offset;
         mbase_end -= match_offset;
     }
@@ -190,7 +192,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
                     if (pos < next_pos) {
                         /* Hash chain is more distant, use it */
                         if (pos <= limit_base + i)
-                            goto break_matching;
+                            return best_len;
                         next_pos = pos;
                         match_offset = i;
                     }
@@ -203,7 +205,7 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
                  * us include one more byte into hash - the byte which will be checked
                  * in main loop now, and which allows to grow match by 1.
                  */
-                scan_endstr = scan + len - (STD_MIN_MATCH+1);
+                scan_endstr = scan + len - (STD_MIN_MATCH-1);
 
                 // use update_hash_roll for deflate_slow
                 hash = update_hash_roll(0, scan_endstr[0]);
@@ -212,9 +214,9 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
 
                 pos = head[hash];
                 if (pos < cur_match) {
-                    match_offset = len - (STD_MIN_MATCH+1);
+                    match_offset = len - (STD_MIN_MATCH-1);
                     if (pos <= limit_base + match_offset)
-                        goto break_matching;
+                        return best_len;
                     cur_match = pos;
                 }
 
@@ -238,15 +240,6 @@ Z_INTERNAL uint32_t LONGEST_MATCH(deflate_state *const s, uint32_t cur_match) {
         GOTO_NEXT_CHAIN;
     }
     return best_len;
-
-#ifdef LONGEST_MATCH_ROLL
-break_matching:
-
-    if (best_len < lookahead)
-        return best_len;
-
-    return lookahead;
-#endif
 }
 
 #undef LONGEST_MATCH_ROLL

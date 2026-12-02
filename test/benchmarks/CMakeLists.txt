@@ -13,7 +13,7 @@ if(NOT DEFINED CMAKE_CXX_EXTENSIONS)
 endif()
 
 # Search for Google benchmark package
-find_package(benchmark QUIET)
+find_package(benchmark 1.9.2 QUIET)
 if(NOT benchmark_FOUND)
     # Fetch google benchmark source code from official repository
     set(BENCHMARK_ENABLE_TESTING OFF)
@@ -23,7 +23,7 @@ if(NOT benchmark_FOUND)
         set(GBENCHMARK_REPOSITORY https://github.com/google/benchmark.git)
     endif()
     if(NOT DEFINED GBENCHMARK_TAG)
-        set(GBENCHMARK_TAG v1.9.4)
+        set(GBENCHMARK_TAG v1.9.5)
     endif()
 
     FetchContent_Declare(benchmark
@@ -32,11 +32,17 @@ if(NOT benchmark_FOUND)
         ${ZNG_FetchContent_Declare_EXCLUDE_FROM_ALL})
 
     ZNG_FetchContent_MakeAvailable(benchmark)
+
+    # GCC 13+ false positive in std_function.h (google/benchmark#1973)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+        target_compile_options(benchmark PRIVATE -Wno-maybe-uninitialized)
+    endif()
 endif()
 
 # Public API benchmarks
 set(BENCH_PUBLIC_SRCS
     benchmark_compress.cc
+    benchmark_corpora.cc
     benchmark_inflate.cc
     benchmark_inflate_chunked.cc
     benchmark_uncompress.cc
@@ -58,7 +64,9 @@ set(BENCH_INTERNAL_SRCS
 
 add_executable(benchmark_zlib ${BENCH_PUBLIC_SRCS})
 
-target_compile_definitions(benchmark_zlib PRIVATE -DBENCHMARK_STATIC_DEFINE)
+target_compile_definitions(benchmark_zlib PRIVATE
+    -DBENCHMARK_STATIC_DEFINE
+    -DTEST_DATA_DIR="${PROJECT_SOURCE_DIR}/test/data")
 target_include_directories(benchmark_zlib PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_BINARY_DIR}
@@ -91,37 +99,41 @@ if(WITH_BENCHMARK_APPS)
             ${ZNG_FetchContent_Declare_EXCLUDE_FROM_ALL})
 
         ZNG_FetchContent_MakeAvailable(PNG)
-        set(PNG_INCLUDE_DIR ${png_SOURCE_DIR})
+        set(PNG_INCLUDE_DIRS ${png_SOURCE_DIR} ${png_BINARY_DIR})
+        set(PNG_STATIC_LIBRARY png_static)
+    else()
+        set(PNG_STATIC_LIBRARY libpng.a)
     endif()
 
     set(BENCH_APP_SRCS
         benchmark_png_encode.cc
         benchmark_png_decode.cc
+        benchmark_png_decode_small.cc
         benchmark_main.cc
     )
 
     add_executable(benchmark_zlib_apps ${BENCH_APP_SRCS})
 
-    if(DEFINED BUILD_ALT_BENCH)
+    if(BUILD_ALT_BENCH)
         set(ZLIB_ALT_LIB "libz.a" CACHE FILEPATH "Optional alternative zlib implementation (defaults to stock zlib)")
         add_executable(benchmark_zlib_apps_alt ${BENCH_APP_SRCS})
-        target_link_libraries(benchmark_zlib_apps_alt libpng.a ${ZLIB_ALT_LIB} benchmark::benchmark)
+        target_link_libraries(benchmark_zlib_apps_alt ${PNG_STATIC_LIBRARY} ${ZLIB_ALT_LIB} benchmark::benchmark)
         target_compile_definitions(benchmark_zlib_apps_alt PRIVATE BUILD_ALT=1)
         target_include_directories(benchmark_zlib_apps_alt PRIVATE
             ${PROJECT_SOURCE_DIR}
             ${PROJECT_BINARY_DIR}
-            ${PNG_INCLUDE_DIR}
+            ${PNG_INCLUDE_DIRS}
             ${benchmark_SOURCE_DIR}/benchmark/include)
     endif()
 
     target_include_directories(benchmark_zlib_apps PRIVATE
         ${PROJECT_SOURCE_DIR}
         ${PROJECT_BINARY_DIR}
-        ${PNG_INCLUDE_DIR}
+        ${PNG_INCLUDE_DIRS}
         ${benchmark_SOURCE_DIR}/benchmark/include)
 
     # We need the static png library if we're statically linking to zlib,
     # otherwise it will resolve these things in the system provided dynamic
     # libraries (likely linked to stock zlib)
-    target_link_libraries(benchmark_zlib_apps libpng.a zlib-ng-static benchmark::benchmark)
+    target_link_libraries(benchmark_zlib_apps ${PNG_STATIC_LIBRARY} zlib-ng-static benchmark::benchmark)
 endif()

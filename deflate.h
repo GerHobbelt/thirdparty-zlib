@@ -120,9 +120,9 @@ typedef uint16_t Pos;
 /* Type definitions for hash callbacks */
 typedef struct internal_state deflate_state;
 
-typedef void     (* insert_string_cb)      (deflate_state *const s, uint32_t str, uint32_t count);
-void     insert_string           (deflate_state *const s, uint32_t str, uint32_t count);
-void     insert_string_roll      (deflate_state *const s, uint32_t str, uint32_t count);
+typedef void    (* insert_string_cb)    (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+void            insert_string           (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+void            insert_string_roll      (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
 
 /* Struct for memory allocation handling */
 typedef struct deflate_allocs_s {
@@ -135,10 +135,6 @@ typedef struct deflate_allocs_s {
     Pos             *head;
 } deflate_allocs;
 
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(error : 4820)
-#endif
 struct ALIGNED_(64) internal_state {
                 /* Cacheline 0 */
     PREFIX3(stream)      *strm;            /* pointer back to this zlib stream */
@@ -158,10 +154,6 @@ struct ALIGNED_(64) internal_state {
      * This is set to 1 if there is an active block, or 0 if the block was just closed.
      */
 
-    // Align to cacheline size
-#if defined(_M_IX86) || defined(_M_ARM)
-    int32_t padding0[4];
-#endif
                 /* Cacheline 1 */
 
     unsigned int  lookahead;    /* number of valid bytes ahead in window */
@@ -207,10 +199,6 @@ struct ALIGNED_(64) internal_state {
     int          match_available;    /* set if previous match exists */
     uint32_t     prev_match;         /* previous match (used by deflate_slow) */
 
-    // Align to cacheline size
-#if defined(_M_IX86) || defined(_M_ARM)
-    int32_t padding1[3];
-#endif
                 /* Cacheline 2 */
 
     unsigned int match_start;        /* start of matching string */
@@ -250,40 +238,7 @@ struct ALIGNED_(64) internal_state {
     int heap_len;               /* number of elements in the heap */
     int heap_max;               /* element of largest frequency */
 
-    int32_t padding2[1];
-
-#if defined(_M_IX86) || defined(_M_ARM)
-    int32_t padding3[4];
-#endif
-
-                /* Cacheline 3 */
-
-    struct crc32_fold_s ALIGNED_(16) crc_fold;
-
                 /* used by trees.c: */
-    /* Didn't use ct_data typedef below to suppress compiler warning */
-    struct ct_data_s dyn_ltree[HEAP_SIZE];   /* literal and length tree */
-    struct ct_data_s dyn_dtree[2*D_CODES+1]; /* distance tree */
-    struct ct_data_s bl_tree[2*BL_CODES+1];  /* Huffman tree for bit lengths */
-
-    struct tree_desc_s l_desc;               /* desc. for literal tree */
-    struct tree_desc_s d_desc;               /* desc. for distance tree */
-    struct tree_desc_s bl_desc;              /* desc. for bit length tree */
-
-    uint16_t bl_count[MAX_BITS+1];
-    /* number of codes at each bit length for an optimal tree */
-
-    int heap[2*L_CODES+1];      /* heap used to build the Huffman trees */
-    /* The sons of heap[n] are heap[2*n] and heap[2*n+1]. heap[0] is not used.
-     * The same heap array is used to build all trees.
-     */
-
-    unsigned char depth[2*L_CODES+1];
-    /* Depth of each subtree used as tie breaker for trees of equal frequency
-     */
-
-    unsigned char padding4[4 - ((2*L_CODES+1) % 4)];
-
     unsigned int  lit_bufsize;
     /* Size of match buffer for literals/lengths.  There are 4 reasons for
      * limiting lit_bufsize to 64K:
@@ -304,6 +259,8 @@ struct ALIGNED_(64) internal_state {
      *   - I can't count above 4
      */
 
+                /* Cacheline 3 */
+
 #ifdef LIT_MEM
 #   define LIT_BUFS 5
     uint16_t *d_buf;              /* buffer for distances */
@@ -319,6 +276,27 @@ struct ALIGNED_(64) internal_state {
     unsigned int opt_len;         /* bit length of current block with optimal trees */
     unsigned int static_len;      /* bit length of current block with static trees */
 
+    struct tree_desc_s l_desc;               /* desc. for literal tree */
+    struct tree_desc_s d_desc;               /* desc. for distance tree */
+    struct tree_desc_s bl_desc;              /* desc. for bit length tree */
+
+    uint16_t bl_count[MAX_BITS+1];
+    /* number of codes at each bit length for an optimal tree */
+
+    int heap[2*L_CODES+1];      /* heap used to build the Huffman trees */
+    /* The sons of heap[n] are heap[2*n] and heap[2*n+1]. heap[0] is not used.
+     * The same heap array is used to build all trees.
+     */
+
+    unsigned char depth[2*L_CODES+1];
+    /* Depth of each subtree used as tie breaker for trees of equal frequency
+     */
+
+    /* Didn't use ct_data typedef below to suppress compiler warning */
+    struct ct_data_s dyn_ltree[HEAP_SIZE];   /* literal and length tree */
+    struct ct_data_s dyn_dtree[2*D_CODES+1]; /* distance tree */
+    struct ct_data_s bl_tree[2*BL_CODES+1];  /* Huffman tree for bit lengths */
+
     deflate_allocs *alloc_bufs;
 
 #ifdef HAVE_ARCH_DEFLATE_STATE
@@ -329,20 +307,11 @@ struct ALIGNED_(64) internal_state {
 #ifdef ZLIB_DEBUG
     unsigned long compressed_len; /* total bit length of compressed file mod 2^32 */
     unsigned long bits_sent;      /* bit length of compressed data sent mod 2^32 */
-#else
-    unsigned long unused[2];
 #endif
 
     /* Reserved for future use and alignment purposes */
-    int32_t reserved[10];
-
-#if defined(_M_IX86) || defined(_M_ARM)
-    int32_t padding5[8];
-#endif
+    int32_t reserved[19];
 };
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
 
 typedef enum {
     need_more,      /* block not completed, need more input or more output */
