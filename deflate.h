@@ -80,10 +80,33 @@
 #endif
 /* Stream status */
 
-#define HASH_BITS    16u           /* log2(HASH_SIZE) */
 #ifndef HASH_SIZE
 #  define HASH_SIZE 65536u         /* number of elements in hash table */
+#  define HASH_BITS    16u         /* log2(HASH_SIZE) */
+#else
+#  if ((HASH_SIZE) & ((HASH_SIZE) - 1)) != 0
+#    error HASH_SIZE must be a perfect power of 2!
+#  endif
+#  if (HASH_SIZE) < 64u || (HASH_SIZE) > 524288u
+#    error HASH_SIZE must be within 64-524288. Note that non-default sizes are not supported, and might not work correctly.
+#  endif
+#  define HASH_BITS ( \
+     (HASH_SIZE) == 64u ? 6u : \
+     (HASH_SIZE) == 128u ? 7u : \
+     (HASH_SIZE) == 256u ? 8u : \
+     (HASH_SIZE) == 512u ? 9u : \
+     (HASH_SIZE) == 1024u ? 10u : \
+     (HASH_SIZE) == 2048u ? 11u : \
+     (HASH_SIZE) == 4096u ? 12u : \
+     (HASH_SIZE) == 8192u ? 13u : \
+     (HASH_SIZE) == 16384u ? 14u : \
+     (HASH_SIZE) == 32768u ? 15u : \
+     (HASH_SIZE) == 65536u ? 16u : \
+     (HASH_SIZE) == 131072u ? 17u : \
+     (HASH_SIZE) == 262144u ? 18u : \
+     (HASH_SIZE) == 524288u ? 19u : 0u)
 #endif
+
 #define HASH_MASK (HASH_SIZE - 1u) /* HASH_SIZE-1 */
 
 
@@ -120,9 +143,10 @@ typedef uint16_t Pos;
 /* Type definitions for hash callbacks */
 typedef struct internal_state deflate_state;
 
-typedef void    (* insert_string_cb)    (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
-void            insert_string           (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
-void            insert_string_roll      (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+typedef void (* insert_batch_func)   (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+void         insert_knuth_batch      (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+void         insert_roll_batch       (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
+void         insert_knuth_batch_head (deflate_state *const s, unsigned char *window, uint32_t str, uint32_t count);
 
 /* Struct for memory allocation handling */
 typedef struct deflate_allocs_s {
@@ -227,9 +251,9 @@ struct ALIGNED_(64) internal_state {
     int strategy;               /* favor or force Huffman coding*/
     unsigned int good_match;    /* Use a faster search when the previous match is longer than this */
     int nice_match;             /* Stop searching when current match exceeds this */
-    unsigned int matches;       /* number of string matches in current block */
     unsigned int insert;        /* bytes at end of window left to insert */
 
+    int32_t bi_used;            /* Last number of used bits when going to a byte boundary. */
     uint64_t bi_buf;            /* Output buffer.
                                  * Bits are inserted starting at the bottom (least significant bits). */
     int32_t bi_valid;           /* Number of valid bits in bi_buf.
@@ -400,6 +424,7 @@ static inline void put_uint64(deflate_state *s, uint64_t lld) {
 
 void Z_INTERNAL PREFIX(fill_window)(deflate_state *s);
 void Z_INTERNAL slide_hash_c(deflate_state *s);
+void Z_INTERNAL slide_hash_head_c(deflate_state *s);
 
         /* in trees.c */
 void Z_INTERNAL zng_tr_init(deflate_state *s);

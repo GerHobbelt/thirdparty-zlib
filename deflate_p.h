@@ -58,8 +58,8 @@ Z_INTERNAL void PREFIX(flush_pending)(PREFIX3(stream) *strm);
  * the current block must be flushed.
  */
 
-extern const unsigned char Z_INTERNAL zng_length_code[];
-extern const unsigned char Z_INTERNAL zng_dist_code[];
+extern Z_INTERNAL const unsigned char zng_length_code[];
+extern Z_INTERNAL const unsigned char zng_dist_code[];
 
 static inline int zng_tr_tally_lit(deflate_state *s, unsigned char c) {
     /* c is the unmatched char */
@@ -104,7 +104,6 @@ static inline int zng_tr_tally_dist(deflate_state* s, uint32_t dist, uint32_t le
 #  endif
     s->sym_next = sym_next + 3;
 #endif
-    s->matches++;
     dist--;
     Assert(dist < MAX_DIST(s) && (uint16_t)d_code(dist) < (uint16_t)D_CODES,
         "zng_tr_tally: bad match");
