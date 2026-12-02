@@ -1,15 +1,12 @@
 name: Static Analysis
-on: [push, pull_request]
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+on: [workflow_call, workflow_dispatch]
 jobs:
   static-analysis:
-    name: GCC
+    name: GCC-14
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         show-progress: 'false'
 
@@ -21,7 +18,7 @@ jobs:
         sudo sed -i 's#http://azure.archive.ubuntu.com/ubuntu/#mirror+file:/etc/apt/mirrors.txt#' /etc/apt/sources.list
 
     - name: Install packages (Ubuntu)
-      run: sudo apt-get install -y gcc-10
+      run: sudo apt-get install -y gcc-14
 
     - name: Generate project files
       run: |
@@ -32,7 +29,7 @@ jobs:
           -DWITH_CODE_COVERAGE=OFF \
           -DWITH_MAINTAINER_WARNINGS=OFF
       env:
-        CC: gcc-10
+        CC: gcc-14
         CFLAGS:
           -fanalyzer
           -Werror
@@ -54,13 +51,13 @@ jobs:
         CI: true
 
     - name: Compile source code
-      run: cmake --build . -j2 --config Release > /dev/null
+      run: cmake --build . -j5 --config Release > /dev/null
 
   Clang:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         show-progress: 'false'
 
@@ -82,4 +79,4 @@ jobs:
     - name: Compile source code
       run: |
         scan-build --status-bugs \
-          cmake --build . -j2 --config Release > /dev/null
+          cmake --build . -j5 --config Release > /dev/null

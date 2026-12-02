@@ -9,36 +9,49 @@
  *
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
-#include "../../zbuild.h"
-#include "../../zutil.h"
-#include "../../deflate.h"
 
-#if defined(__AVX__) || defined(X86_AVX2)
+#include "zbuild.h"
+
+#ifdef X86_AVX2
+
+#include "deflate.h"
 
 #include <immintrin.h>
 
 static inline void slide_hash_chain(Pos *table, uint32_t entries, const __m256i wsize) {
     table += entries;
-    table -= 16;
+    table -= 32;
 
     do {
-        __m256i value, result;
+        __m256i value1, value2, result1, result2;
 
-        value = _mm256_loadu_si256((__m256i *)table);
-        result = _mm256_subs_epu16(value, wsize);
-        _mm256_storeu_si256((__m256i *)table, result);
+        value1 = _mm256_load_si256((__m256i *)table);
+        value2 = _mm256_load_si256((__m256i *)(table+16));
+        result1 = _mm256_subs_epu16(value1, wsize);
+        result2 = _mm256_subs_epu16(value2, wsize);
+        _mm256_store_si256((__m256i *)table, result1);
+        _mm256_store_si256((__m256i *)(table+16), result2);
 
-        table -= 16;
-        entries -= 16;
+        table -= 32;
+        entries -= 32;
     } while (entries > 0);
 }
 
 Z_INTERNAL void slide_hash_avx2(deflate_state *s) {
-    uint16_t wsize = (uint16_t)s->w_size;
-    const __m256i ymm_wsize = _mm256_set1_epi16((short)wsize);
+    Assert(s->slide_len <= UINT16_MAX, "slide_len should fit in uint16_t");
+    uint16_t slide = (uint16_t)s->slide_len;
+    const __m256i ymm_slide = _mm256_set1_epi16((short)slide);
 
-    slide_hash_chain(s->head, HASH_SIZE, ymm_wsize);
-    slide_hash_chain(s->prev, wsize, ymm_wsize);
+    slide_hash_chain(s->head, HASH_SIZE, ymm_slide);
+    slide_hash_chain(s->prev, s->w_size, ymm_slide);
+}
+
+Z_INTERNAL void slide_hash_head_avx2(deflate_state *s) {
+    Assert(s->slide_len <= UINT16_MAX, "slide_len should fit in uint16_t");
+    uint16_t slide = (uint16_t)s->slide_len;
+    const __m256i ymm_slide = _mm256_set1_epi16((short)slide);
+
+    slide_hash_chain(s->head, HASH_SIZE, ymm_slide);
 }
 
 #endif

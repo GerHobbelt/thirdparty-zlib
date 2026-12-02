@@ -30,6 +30,7 @@
 #define zng_crc32_z               @ZLIB_SYMBOL_PREFIX@zng_crc32_z
 #define zng_deflate               @ZLIB_SYMBOL_PREFIX@zng_deflate
 #define zng_deflateBound          @ZLIB_SYMBOL_PREFIX@zng_deflateBound
+#define zng_deflateBound_z        @ZLIB_SYMBOL_PREFIX@zng_deflateBound_z
 #define zng_deflateCopy           @ZLIB_SYMBOL_PREFIX@zng_deflateCopy
 #define zng_deflateEnd            @ZLIB_SYMBOL_PREFIX@zng_deflateEnd
 #define zng_deflateGetDictionary  @ZLIB_SYMBOL_PREFIX@zng_deflateGetDictionary
@@ -38,6 +39,7 @@
 #define zng_deflateParams         @ZLIB_SYMBOL_PREFIX@zng_deflateParams
 #define zng_deflatePending        @ZLIB_SYMBOL_PREFIX@zng_deflatePending
 #define zng_deflatePrime          @ZLIB_SYMBOL_PREFIX@zng_deflatePrime
+#define zng_deflateUsed           @ZLIB_SYMBOL_PREFIX@zng_deflateUsed
 #define zng_deflateReset          @ZLIB_SYMBOL_PREFIX@zng_deflateReset
 #define zng_deflateResetKeep      @ZLIB_SYMBOL_PREFIX@zng_deflateResetKeep
 #define zng_deflateSetDictionary  @ZLIB_SYMBOL_PREFIX@zng_deflateSetDictionary
@@ -135,9 +137,9 @@
 #endif
 #define gz_header             @ZLIB_SYMBOL_PREFIX@gz_header
 #define gz_headerp            @ZLIB_SYMBOL_PREFIX@gz_headerp
-#define in_func               @ZLIB_SYMBOL_PREFIX@in_func
+#define zng_in_func           @ZLIB_SYMBOL_PREFIX@zng_in_func
 #define intf                  @ZLIB_SYMBOL_PREFIX@intf
-#define out_func              @ZLIB_SYMBOL_PREFIX@out_func
+#define zng_out_func          @ZLIB_SYMBOL_PREFIX@zng_out_func
 #define uInt                  @ZLIB_SYMBOL_PREFIX@uInt
 #define uIntf                 @ZLIB_SYMBOL_PREFIX@uIntf
 #define uLong                 @ZLIB_SYMBOL_PREFIX@uLong

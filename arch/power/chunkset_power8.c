@@ -6,32 +6,28 @@
 #include "../../zutil.h"
 
 #ifdef POWER8_VSX
+
+#include "zbuild.h"
+#include "zmemory.h"
+
 #include <altivec.h>
 
 typedef vector unsigned char chunk_t;
-
-#define CHUNK_SIZE 16
 
 #define HAVE_CHUNKMEMSET_2
 #define HAVE_CHUNKMEMSET_4
 #define HAVE_CHUNKMEMSET_8
 
 static inline void chunkmemset_2(uint8_t *from, chunk_t *chunk) {
-    uint16_t tmp;
-    memcpy(&tmp, from, sizeof(tmp));
-    *chunk = (vector unsigned char)vec_splats(tmp);
+    *chunk = (vector unsigned char)vec_splats(zng_memread_2(from));
 }
 
 static inline void chunkmemset_4(uint8_t *from, chunk_t *chunk) {
-    uint32_t tmp;
-    memcpy(&tmp, from, sizeof(tmp));
-    *chunk = (vector unsigned char)vec_splats(tmp);
+    *chunk = (vector unsigned char)vec_splats(zng_memread_4(from));
 }
 
 static inline void chunkmemset_8(uint8_t *from, chunk_t *chunk) {
-    uint64_t tmp;
-    memcpy(&tmp, from, sizeof(tmp));
-    *chunk = (vector unsigned char)vec_splats((unsigned long long)tmp);
+    *chunk = (vector unsigned char)vec_splats((unsigned long long)zng_memread_8(from));
 }
 
 static inline void loadchunk(uint8_t const *s, chunk_t *chunk) {
@@ -50,7 +46,18 @@ static inline void storechunk(uint8_t *out, chunk_t *chunk) {
 
 #include "chunkset_tpl.h"
 
+#define INFLATE_FAST     inflate_fast_wide_power8
+#define USE_WIDE_COPY
+
+#include "inffast_tpl.h"
+
 #define INFLATE_FAST     inflate_fast_power8
+#define DISPATCH_WIDE    inflate_fast_wide_power8
+
+#include "inffast_tpl.h"
+
+#define INFLATE_FAST     inflate_fast_safe_power8
+#define USE_SAFE_MODE
 
 #include "inffast_tpl.h"
 

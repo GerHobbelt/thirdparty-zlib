@@ -1,5 +1,5 @@
 # Makefile for zlib
-# Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler
+# Copyright (C) 1995-2024 Jean-loup Gailly, Mark Adler
 # For conditions of distribution and use, see copyright notice in zlib.h
 
 # To compile and test, type:
@@ -28,8 +28,9 @@ SUFFIX=-ng
 TEST_LIBS=$(LIBNAME1).a
 LDSHARED=$(CC)
 LDSHAREDFLAGS=-shared
+LDVERSIONSCRIPT=
 
-VER=2.1.6
+VER=2.3.90
 VER1=2
 
 STATICLIB=$(LIBNAME1).a
@@ -46,6 +47,7 @@ AR=ar
 ARFLAGS=rc
 DEFFILE=
 RC=
+RCFILE=
 RCFLAGS=
 RCOBJS=
 STRIP=
@@ -74,15 +76,16 @@ man3dir = ${mandir}/man3
 pkgconfigdir = ${libdir}/pkgconfig
 
 OBJZ = \
+	arch/generic/adler32_c.o \
+	arch/generic/chunkset_c.o \
+	arch/generic/compare256_c.o \
+	arch/generic/crc32_braid_c.o \
+	arch/generic/crc32_chorba_c.o \
+	arch/generic/slide_hash_c.o \
 	adler32.o \
-	adler32_fold.o \
-	chunkset.o \
-	compare256.o \
 	compress.o \
-	cpu_features.o \
-	crc32_braid.o \
+	crc32.o \
 	crc32_braid_comb.o \
-	crc32_fold.o \
 	deflate.o \
 	deflate_fast.o \
 	deflate_huff.o \
@@ -96,11 +99,10 @@ OBJZ = \
 	inflate.o \
 	inftrees.o \
 	insert_string.o \
-	insert_string_roll.o \
-	slide_hash.o \
 	trees.o \
 	uncompr.o \
 	zutil.o \
+	cpu_features.o \
 	$(ARCH_STATIC_OBJS)
 
 OBJG = \
@@ -112,15 +114,16 @@ TESTOBJG =
 OBJC = $(OBJZ) $(OBJG)
 
 PIC_OBJZ = \
+	arch/generic/adler32_c.lo \
+	arch/generic/chunkset_c.lo \
+	arch/generic/compare256_c.lo \
+	arch/generic/crc32_braid_c.lo \
+	arch/generic/crc32_chorba_c.lo \
+	arch/generic/slide_hash_c.lo \
 	adler32.lo \
-	adler32_fold.lo \
-	chunkset.lo \
-	compare256.lo \
 	compress.lo \
-	cpu_features.lo \
-	crc32_braid.lo \
+	crc32.lo \
 	crc32_braid_comb.lo \
-	crc32_fold.lo \
 	deflate.lo \
 	deflate_fast.lo \
 	deflate_huff.lo \
@@ -134,11 +137,10 @@ PIC_OBJZ = \
 	inflate.lo \
 	inftrees.lo \
 	insert_string.lo \
-	insert_string_roll.lo \
-	slide_hash.lo \
 	trees.lo \
 	uncompr.lo \
 	zutil.lo \
+	cpu_features.lo \
 	$(ARCH_SHARED_OBJS)
 
 PIC_OBJG = \
@@ -155,9 +157,9 @@ PIC_OBJS = $(PIC_OBJC)
 
 all: static shared
 
-static: example$(EXE) minigzip$(EXE) makefixed$(EXE) maketrees$(EXE) makecrct$(EXE)
+static: example$(EXE) minideflate$(EXE) minigzip$(EXE) makefixed$(EXE) maketrees$(EXE) makecrct$(EXE) zran$(EXE)
 
-shared: examplesh$(EXE) minigzipsh$(EXE)
+shared: examplesh$(EXE) minideflatesh$(EXE) minigzipsh$(EXE)
 
 check: test
 
@@ -168,6 +170,12 @@ $(ARCHDIR)/%.o: $(SRCDIR)/$(ARCHDIR)/%.c
 
 $(ARCHDIR)/%.lo: $(SRCDIR)/$(ARCHDIR)/%.c
 	$(MAKE) -C $(ARCHDIR) $(notdir $@)
+
+arch/generic/%.o: $(SRCDIR)/arch/generic/%.c
+	$(MAKE) -C arch/generic $(notdir $@)
+
+arch/generic/%.lo: $(SRCDIR)/arch/generic/%.c
+	$(MAKE) -C arch/generic $(notdir $@)
 
 %.o: $(ARCHDIR)/%.o
 	-cp $< $@
@@ -196,23 +204,29 @@ $(STATICLIB): $(OBJS)
 	$(AR) $(ARFLAGS) $@ $(OBJS)
 	-@ ($(RANLIB) $@ || true) >/dev/null 2>&1
 
-example.o:
+example.o: $(SRCDIR)/test/example.c
 	$(CC) $(CFLAGS) -DWITH_GZFILEOP $(INCLUDES) -c -o $@ $(SRCDIR)/test/example.c
 
-minigzip.o:
-	$(CC) $(CFLAGS) -DWITH_GZFILEOP $(INCLUDES) -c -o $@ $(SRCDIR)/test/minigzip.c
+minideflate.o: $(SRCDIR)/utils/minideflate.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE $(INCLUDES) -c -o $@ $(SRCDIR)/utils/minideflate.c
 
-makefixed.o:
-	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/tools/makefixed.c
+minigzip.o: $(SRCDIR)/utils/minigzip.c
+	$(CC) $(CFLAGS) -DWITH_GZFILEOP -D_GNU_SOURCE $(INCLUDES) -c -o $@ $(SRCDIR)/utils/minigzip.c
 
-maketrees.o:
-	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/tools/maketrees.c
+makefixed.o: $(SRCDIR)/utils/makefixed.c
+	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/utils/makefixed.c
 
-makecrct.o:
-	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/tools/makecrct.c
+maketrees.o: $(SRCDIR)/utils/maketrees.c
+	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/utils/maketrees.c
 
-zlibrc.o: $(SRCDIR)/win32/zlib$(SUFFIX)1.rc
-	$(RC) $(RCFLAGS) -o $@ $(SRCDIR)/win32/zlib$(SUFFIX)1.rc
+makecrct.o: $(SRCDIR)/utils/makecrct.c
+	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(SRCDIR)/utils/makecrct.c
+
+zran.o: $(SRCDIR)/utils/zran.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE $(INCLUDES) -c -o $@ $(SRCDIR)/utils/zran.c
+
+zlibrc.o: $(SRCDIR)/$(RCFILE)
+	$(RC) $(RCFLAGS) -o $@ $(SRCDIR)/$(RCFILE)
 
 .SUFFIXES: .lo
 
@@ -228,10 +242,10 @@ gzlib.o: $(SRCDIR)/gzlib.c
 gzlib.lo: $(SRCDIR)/gzlib.c
 	$(CC) $(SFLAGS) -DPIC -DWITH_GZFILEOP $(INCLUDES) -c -o $@ $<
 
-gzread.o: gzread.c
+gzread.o: $(SRCDIR)/gzread.c
 	$(CC) $(CFLAGS) -DWITH_GZFILEOP $(INCLUDES) -c -o $@ $<
 
-gzread.lo: gzread.c
+gzread.lo: $(SRCDIR)/gzread.c
 	$(CC) $(SFLAGS) -DPIC -DWITH_GZFILEOP $(INCLUDES) -c -o $@ $<
 
 gzwrite.o: $(SRCDIR)/gzwrite.c
@@ -242,7 +256,7 @@ gzwrite.lo: $(SRCDIR)/gzwrite.c
 
 $(SHAREDTARGET): $(PIC_OBJS) $(DEFFILE) $(RCOBJS)
 ifneq ($(SHAREDTARGET),)
-	$(LDSHARED) $(CFLAGS) $(LDSHAREDFLAGS) $(LDFLAGS) -o $@ $(DEFFILE) $(PIC_OBJS) $(RCOBJS) $(LDSHAREDLIBC)
+	$(LDSHARED) $(CFLAGS) $(LDSHAREDFLAGS) $(LDVERSIONSCRIPT) $(LDFLAGS) -o $@ $(DEFFILE) $(PIC_OBJS) $(RCOBJS) $(LDSHAREDLIBC)
 ifneq ($(STRIP),)
 	$(STRIP) $@
 endif
@@ -255,6 +269,18 @@ endif
 
 example$(EXE): example.o $(TESTOBJG) $(STATICLIB)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ example.o $(TESTOBJG) $(TEST_LIBS) $(LDSHAREDLIBC)
+ifneq ($(STRIP),)
+	$(STRIP) $@
+endif
+
+minideflate$(EXE): minideflate.o $(TESTOBJC) $(STATICLIB)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ minideflate.o $(TESTOBJG) $(TEST_LIBS) $(LDSHAREDLIBC)
+ifneq ($(STRIP),)
+	$(STRIP) $@
+endif
+
+minideflatesh$(EXE): minideflate.o $(PIC_TESTOBJC) $(SHAREDTARGET)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ minideflate.o $(PIC_TESTOBJG) $(SHAREDLIB) $(LDSHAREDLIBC)
 ifneq ($(STRIP),)
 	$(STRIP) $@
 endif
@@ -292,6 +318,12 @@ endif
 
 makecrct$(EXE): makecrct.o $(STATICLIB)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ makecrct.o $(TEST_LIBS) $(LDSHAREDLIBC)
+ifneq ($(STRIP),)
+	$(STRIP) $@
+endif
+
+zran$(EXE): zran.o $(STATICLIB)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ zran.o $(TEST_LIBS) $(LDSHAREDLIBC)
 ifneq ($(STRIP),)
 	$(STRIP) $@
 endif
@@ -337,6 +369,12 @@ install: install-libs
 	cp zconf$(SUFFIX).h $(DESTDIR)$(includedir)/zconf$(SUFFIX).h
 	cp zlib_name_mangling$(SUFFIX).h $(DESTDIR)$(includedir)/zlib_name_mangling$(SUFFIX).h
 	chmod 644 $(DESTDIR)$(includedir)/zlib$(SUFFIX).h $(DESTDIR)$(includedir)/zconf$(SUFFIX).h $(DESTDIR)$(includedir)/zlib_name_mangling$(SUFFIX).h
+# zlib-ng-compat.h is not generated from a *.h.in, install the source file as it is
+ifneq ($(SUFFIX),)
+	rm -f $(DESTDIR)$(includedir)/zlib-ng-compat.h
+	cp $(SRCDIR)/zlib-ng-compat.h $(DESTDIR)$(includedir)/zlib-ng-compat.h
+	chmod 644 $(DESTDIR)$(includedir)/zlib-ng-compat.h
+endif
 
 uninstall-static:
 	cd $(DESTDIR)$(libdir) && rm -f $(STATICLIB)
@@ -350,16 +388,17 @@ ifneq ($(IMPORTLIB),)
 endif
 
 uninstall: uninstall-static uninstall-shared
-	cd $(DESTDIR)$(includedir) && rm -f zlib$(SUFFIX).h zconf$(SUFFIX).h zlib_name_mangling$(SUFFIX).h
+	cd $(DESTDIR)$(includedir) && rm -f zlib$(SUFFIX).h zconf$(SUFFIX).h zlib_name_mangling$(SUFFIX).h zlib-ng-compat.h
 	cd $(DESTDIR)$(pkgconfigdir) && rm -f $(PKGFILE)
 
 mostlyclean: clean
 clean:
 	@if [ -f $(ARCHDIR)/Makefile ]; then $(MAKE) -C $(ARCHDIR) clean; fi
+	@if [ -f arch/generic/Makefile ]; then $(MAKE) -C arch/generic clean; fi
 	@if [ -f test/Makefile ]; then $(MAKE) -C test clean; fi
 	rm -f *.o *.lo *~ \
 	   example$(EXE) minigzip$(EXE) minigzipsh$(EXE) \
-	   infcover makefixed$(EXE) maketrees$(EXE) makecrct$(EXE) \
+	   infcover makefixed$(EXE) maketrees$(EXE) makecrct$(EXE) zran$(EXE) \
 	   $(STATICLIB) $(IMPORTLIB) $(SHAREDLIB) $(SHAREDLIBV) $(SHAREDLIBM) \
 	   foo.gz so_locations \
 	   _match.s maketree
@@ -373,7 +412,7 @@ maintainer-clean: distclean
 distclean: clean
 	@if [ -f $(ARCHDIR)/Makefile ]; then $(MAKE) -C $(ARCHDIR) distclean; fi
 	@if [ -f test/Makefile ]; then $(MAKE) -C test distclean; fi
-	rm -f $(PKGFILE) configure.log zconf.h zconf.h.cmakein zlib$(SUFFIX).h zlib_name_mangling$(SUFFIX).h *.pc gzread.c
+	rm -f $(PKGFILE) configure.log zconf.h zconf.h.cmakein zlib$(SUFFIX).h zlib_name_mangling$(SUFFIX).h *.pc gzread_mangle.h zlib${SUFFIX}.map
 	-@rm -f .DS_Store
 # Reset Makefile if building inside source tree
 	@if [ -f Makefile.in ]; then \
